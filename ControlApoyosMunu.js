@@ -1,7 +1,7 @@
 /*
  * Nombre:    ControlApoyosMunu
  * Autor:     munugt
- * Versión:   1.1
+ * Versión:   1.2
  * Juego:     Guerras Tribales
  *
  * Descripción:
@@ -253,7 +253,7 @@
     panel.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:99999;' +
         'background:#f4e4bc;border:2px solid #7d510f;padding:10px;width:560px;max-width:95vw;font-size:12px;';
     panel.innerHTML =
-        '<b id="' + ID + '-titulo" style="cursor:move;display:inline-block;width:90%;">ControlApoyosMunu ✥</b>' +
+        '<b id="' + ID + '-titulo" style="cursor:move;display:inline-block;width:90%;">ControlApoyosMunu 💀</b>' +
         '<span id="' + ID + '-cerrar" style="float:right;cursor:pointer;">✖</span><br><br>' +
         '<div id="' + ID + '-apoyos">Leyendo tus apoyos...</div><br>' +
         '<div id="' + ID + '-paso1">' +
