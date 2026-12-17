@@ -1,7 +1,7 @@
 /*
  * Nombre:    ControlApoyosMunu
  * Autor:     munugt
- * Versión:   1.0
+ * Versión:   1.1
  * Juego:     Guerras Tribales
  *
  * Descripción:
@@ -214,7 +214,7 @@
         var html = '<table class="vis" style="width:100%;">' +
             '<tr><th>#</th><th>Objetivo</th><th>Jugador</th>' +
             t.unidades.map(function (u) { return '<th>' + escapar(NOMBRES[u] || u) + '</th>'; }).join('') +
-            '<th>Estado</th></tr>';
+            '</tr>';
 
         t.filas.forEach(function (f) {
             var tengo = apoyos.porPueblo[f.clave] || {};
@@ -230,16 +230,15 @@
                 return celda(d, 'Tienes ' + tiene + ' · Pide ' + pide);
             }).join('');
             if (ok) completos++;
-            html += '<tr><td>' + f.num + '</td><td>' + f.coord + '</td><td>' + escapar(f.jugador) + '</td>' + celdas +
-                (ok ? '<td style="color:#2a7a2a;">✔ Completo</td>' : '<td style="color:#b00;">Faltan</td>') + '</tr>';
+            html += '<tr><td>' + f.num + '</td><td>' + f.coord + '</td><td>' + escapar(f.jugador) + '</td>' + celdas + '</tr>';
         });
 
         html += '<tr><th colspan="3">Total faltan</th>' +
             t.unidades.map(function (u) { return '<th style="text-align:right;color:#b00;">' + (falta[u] || '-') + '</th>'; }).join('') +
-            '<th></th></tr>' +
+            '</tr>' +
             '<tr><th colspan="3">Total sobran</th>' +
             t.unidades.map(function (u) { return '<th style="text-align:right;color:#2a7a2a;">' + (sobra[u] || '-') + '</th>'; }).join('') +
-            '<th></th></tr></table>';
+            '</tr></table>';
 
         $id('resultado').innerHTML = html;
         $id('paso1').style.display = 'none';
