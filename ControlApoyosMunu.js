@@ -1,7 +1,7 @@
 /*
  * Nombre:    ControlApoyosMunu
  * Autor:     munugt
- * Versión:   1.2
+ * Versión:   1.3
  * Juego:     Guerras Tribales
  *
  * Descripción:
@@ -118,7 +118,7 @@
         var orden = unidadesDeCabecera(tabla);
         var candidatas = tabla.querySelectorAll('tr.row_a, tr.row_b');
         if (!candidatas.length) candidatas = tabla.querySelectorAll('tr');
-        var porPueblo = {}, filas = 0;
+        var porPueblo = {}, coords = {}, filas = 0;
         [].forEach.call(candidatas, function (tr) {
             // Solo las filas de apoyo: las que enlazan al pueblo apoyado
             var a = tr.querySelector('.village_anchor a') || tr.querySelector('a[href*="screen=info_village"]');
@@ -130,6 +130,7 @@
             }
             var xy = cs[cs.length - 1].split('|'); // la última, por si el nombre del pueblo lleva números
             var k = clave(xy[0], xy[1]);
+            coords[k] = cs[cs.length - 1]; // tal como la escribe el juego
             if (!porPueblo[k]) porPueblo[k] = {};
             [].forEach.call(celdas, function (td, i) {
                 var u = unidadDeCelda(td) || orden[i];
@@ -137,7 +138,7 @@
             });
             filas++;
         });
-        return { porPueblo: porPueblo, filas: filas, pueblos: Object.keys(porPueblo).length };
+        return { porPueblo: porPueblo, coords: coords, filas: filas, pueblos: Object.keys(porPueblo).length };
     }
 
     // ---------- 2. La tabla pegada ----------
@@ -241,6 +242,18 @@
             '</tr></table>';
 
         $id('resultado').innerHTML = html;
+
+        // Apoyos tuyos en pueblos que no salen en la tabla
+        var enTabla = {};
+        t.filas.forEach(function (f) { enTabla[f.clave] = true; });
+        var otros = Object.keys(apoyos.porPueblo).filter(function (k) { return !enTabla[k]; });
+        $id('otros-n').textContent = otros.length;
+        $id('otros-lista').innerHTML = otros.length
+            ? '<textarea readonly rows="' + Math.min(otros.length, 8) + '" style="width:100%;box-sizing:border-box;">' +
+              otros.map(function (k) { return '[coord]' + apoyos.coords[k] + '[/coord]'; }).join('\n') + '</textarea>'
+            : 'Ninguno';
+        $id('otros').open = false;
+
         $id('paso1').style.display = 'none';
         $id('paso2').style.display = '';
         estado('Completos: ' + completos + ' de ' + t.filas.length + ' pueblos');
@@ -267,7 +280,13 @@
         '<b style="color:#2a7a2a;">+N</b> = sobran N · <b style="color:#2a7a2a;">✔</b> = justas ' +
         '(pasa el ratón por encima para ver cuántas tienes y cuántas piden)</div>' +
         '<div id="' + ID + '-resultado" style="max-height:360px;overflow:auto;"></div><br>' +
+        '<div style="display:flex;gap:10px;align-items:flex-start;">' +
         '<button id="' + ID + '-volver" class="btn">Volver</button>' +
+        '<details id="' + ID + '-otros" style="flex:1;">' +
+        '<summary style="cursor:pointer;font-weight:bold;">Apoyos en otros pueblos (<span id="' + ID + '-otros-n">0</span>)</summary>' +
+        '<div id="' + ID + '-otros-lista" style="margin-top:4px;"></div>' +
+        '</details>' +
+        '</div>' +
         '</div>' +
         '<div id="' + ID + '-estado" style="margin-top:8px;font-weight:bold;"></div>';
     document.body.appendChild(panel);
