@@ -1,7 +1,7 @@
 /*
  * Nombre:    ControlApoyosMunu
  * Autor:     munugt
- * Versión:   1.4
+ * Versión:   1.5
  * Juego:     Guerras Tribales
  *
  * Descripción:
@@ -13,10 +13,11 @@
  *      tienes de tus pueblos en cada pueblo apoyado, sumando si lo apoyas desde
  *      varios. Las columnas de tropas se sacan de la propia tabla del juego,
  *      así que vale igual en mundos con arqueros y sin arqueros.
- *   2. Abre un panel donde pegas la tabla y pulsas "Calcular".
+ *   2. Abre un panel donde pegas la tabla y pulsas "Calcular". "Copiar tabla"
+ *      copia el resultado en BBCode, para pegarlo en el bloc de notas del
+ *      juego o donde quieras.
  *   3. "Apoyos en otros pueblos" lista los pueblos donde tienes tropas que no
- *      salen en la tabla, con las tropas de cada uno, y en BBCode
- *      ([coord]x|y[/coord]) para copiarlo.
+ *      salen en la tabla, con las tropas de cada uno.
  *
  * El script NO realiza ninguna acción automática en el juego:
  *   - No envía ni retira tropas ni pulsa botones del juego.
@@ -35,7 +36,7 @@
     'use strict';
 
     var ID = 'tw-capoyos';
-    var VERSION = '1.4';
+    var VERSION = '1.5';
     if (document.getElementById(ID)) return; // si ya está abierto, no duplicar
 
     var NOMBRES = {
@@ -46,6 +47,7 @@
 
     var apoyos = null; // { porPueblo: { 'x|y': { spear: n, ... } }, coords, orden, filas, pueblos }
     var ICONOS = {};   // unidad -> icono del juego, sacado de la cabecera de la página Apoyo
+    var bbTabla = '';  // el último resultado en BBCode, para "Copiar tabla"
 
     function $id(s) {
         return document.getElementById(ID + '-' + s);
@@ -219,6 +221,36 @@
         return '<td class="ca-n">' + (n ? '<span class="ca-pill ' + clase + '">' + n + '</span>' : '<span class="ca-cero">–</span>') + '</td>';
     }
 
+    // Lo mismo en BBCode, con los colores del panel
+    function bbDif(d) {
+        return d < 0 ? '[color=#a30000][b]-' + (-d) + '[/b][/color]'
+            : d > 0 ? '[color=#1d6b1d]+' + d + '[/color]'
+            : '[color=#1d6b1d]✔[/color]';
+    }
+
+    // Copia al portapapeles; si el navegador no deja usar el moderno, a la antigua
+    function copiarAlPortapapeles(texto) {
+        function aMano() {
+            var ta = document.createElement('textarea');
+            ta.value = texto;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { /* sin permiso */ }
+            ta.remove();
+            if (!ok) throw new Error('no se pudo copiar');
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(texto).catch(aMano);
+        }
+        return new Promise(function (hecho) {
+            aMano();
+            hecho();
+        });
+    }
+
     function estado(texto) {
         $id('estado').textContent = texto || '';
     }
@@ -238,10 +270,12 @@
         estado('');
         var falta = {}, sobra = {}, completos = 0;
         t.unidades.forEach(function (u) { falta[u] = 0; sobra[u] = 0; });
+        var bb = '[table]\n[**]#[||]Objetivo[||]Jugador' +
+            t.unidades.map(function (u) { return '[||][unit]' + u + '[/unit]'; }).join('') + '[/**]\n';
 
         var cuerpo = t.filas.map(function (f) {
             var tengo = apoyos.porPueblo[f.clave] || {};
-            var ok = true;
+            var ok = true, bbCeldas = '';
             var celdas = t.unidades.map(function (u) {
                 var tiene = tengo[u] || 0, pide = f.pide[u], d = tiene - pide;
                 if (d < 0) {
@@ -250,12 +284,24 @@
                 } else {
                     sobra[u] += d;
                 }
+                bbCeldas += '[|]' + bbDif(d);
                 return celdaDif(d, 'Tienes ' + tiene + ' · Pide ' + pide);
             }).join('');
             if (ok) completos++;
+            bb += '[*]' + f.num + '[|][coord]' + f.coord + '[/coord][|]' +
+                (f.jugador ? '[player]' + f.jugador + '[/player]' : '') + bbCeldas + '\n';
             return '<tr><td class="ca-num">' + f.num + '</td><td class="ca-coord">' + f.coord + '</td><td>' +
                 escapar(f.jugador) + '</td>' + celdas + '</tr>';
         }).join('');
+
+        bbTabla = bb +
+            '[*][b]Total faltan[/b][|][|]' + t.unidades.map(function (u) {
+                return '[|]' + (falta[u] ? '[color=#a30000][b]' + falta[u] + '[/b][/color]' : '-');
+            }).join('') + '\n' +
+            '[*][b]Total sobran[/b][|][|]' + t.unidades.map(function (u) {
+                return '[|]' + (sobra[u] ? '[color=#1d6b1d]' + sobra[u] + '[/color]' : '-');
+            }).join('') + '\n[/table]';
+        $id('copiar').textContent = 'Copiar tabla';
 
         $id('resultado').innerHTML =
             '<table class="ca-tabla"><thead><tr><th>#</th><th>Objetivo</th><th>Jugador</th>' +
@@ -305,21 +351,10 @@
             }).join('') + '</tr>';
         }).join('');
 
-        var bb = '[table]\n[**]Pueblo' + us.map(function (u) { return '[||][unit]' + u + '[/unit]'; }).join('') + '[/**]\n' +
-            otros.map(function (k) {
-                return '[*][coord]' + apoyos.coords[k] + '[/coord]' +
-                    us.map(function (u) { return '[|]' + (apoyos.porPueblo[k][u] || 0); }).join('');
-            }).join('\n') + '\n[/table]';
-
         $id('otros-lista').innerHTML =
             '<div class="ca-scroll"><table class="ca-tabla"><thead><tr><th>Pueblo</th>' +
             us.map(function (u) { return '<th class="ca-n">' + cabUnidad(u) + '</th>'; }).join('') +
-            '</tr></thead><tbody>' + filas + '</tbody></table></div>' +
-            '<div class="ca-sub">BBCode para copiar</div>' +
-            '<textarea readonly rows="4">' + escapar(bb) + '</textarea>';
-        $id('otros-lista').querySelector('textarea').addEventListener('focus', function () {
-            this.select();
-        });
+            '</tr></thead><tbody>' + filas + '</tbody></table></div>';
     }
 
     // ---------- Panel ----------
@@ -375,7 +410,6 @@
         '#P details.ca-otros[open] summary{border-bottom:1px solid #e0c894}',
         '#P .ca-badge{background:#80581a;color:#fff;border-radius:9px;padding:0 7px;font-size:10px;line-height:16px}',
         '#P .ca-otros-cuerpo{padding:8px}',
-        '#P .ca-sub{font-weight:bold;margin:8px 0 3px;font-size:11px;color:#5a4320}',
         '#P .ca-vacio{color:#7a6440;font-style:italic}',
         '#P .ca-estado{margin-top:8px;font-weight:bold;color:#a30000}',
         '#P .ca-estado:empty{display:none}'
@@ -406,6 +440,7 @@
         '<div class="ca-scroll" id="' + ID + '-resultado"></div>' +
         '<div class="ca-fila ca-pie">' +
         '<button id="' + ID + '-volver" class="btn">Volver</button>' +
+        '<button id="' + ID + '-copiar" class="btn" title="Copia la tabla en BBCode para pegarla en el bloc de notas del juego o donde quieras">Copiar tabla</button>' +
         '<details class="ca-otros" id="' + ID + '-otros">' +
         '<summary>Apoyos en otros pueblos <span class="ca-badge" id="' + ID + '-otros-n">0</span></summary>' +
         '<div class="ca-otros-cuerpo" id="' + ID + '-otros-lista"></div>' +
@@ -439,6 +474,16 @@
     });
 
     $id('calcular').addEventListener('click', calcular);
+    $id('copiar').addEventListener('click', function () {
+        var b = this;
+        copiarAlPortapapeles(bbTabla).then(function () {
+            b.textContent = '✔ Copiada';
+        }, function () {
+            b.textContent = 'No se pudo copiar';
+        }).then(function () {
+            setTimeout(function () { b.textContent = 'Copiar tabla'; }, 2000);
+        });
+    });
     $id('volver').addEventListener('click', function () {
         $id('paso2').style.display = 'none';
         $id('paso1').style.display = '';
