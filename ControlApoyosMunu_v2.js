@@ -128,7 +128,7 @@
         defError: function (msg) { return 'No se pudieron leer los apoyos de este pueblo: ' + msg; },
         noDefTable: 'no se encuentra la tabla de Defensas del pueblo',
         wdTitle: function (coord) { return 'Retirar tropas de ' + coord; },
-        wdHint: 'Escribe cuántas tropas retira cada pueblo (o marca «Todo»). Luego pulsa «Rellenar retirada»: se abre el pueblo ' +
+        wdHint: 'Marca los pueblos que retiran (si no escribes nada, retiran todo) o escribe cuántas tropas retira cada uno. Luego pulsa «Rellenar retirada»: se abre el pueblo ' +
             'con las cantidades puestas en Defensas y solo tienes que revisar y pulsar «Retirar» en el juego.',
         wdAll: 'Todo',
         wdNone: 'No tienes tropas en este pueblo.',
@@ -213,7 +213,7 @@
         defError: function (msg) { return 'Could not read the support in this village: ' + msg; },
         noDefTable: 'the village\'s Defenses table was not found',
         wdTitle: function (coord) { return 'Withdraw troops from ' + coord; },
-        wdHint: 'Type how many troops each village withdraws (or tick "All"). Then click "Fill withdrawal": the village opens ' +
+        wdHint: 'Tick the villages that withdraw (with nothing typed, they withdraw everything) or type how many troops each one withdraws. Then click "Fill withdrawal": the village opens ' +
             'with the amounts filled in under Defenses, ready for you to review and click "Send back" in the game.',
         wdAll: 'All',
         wdNone: 'You have no troops in this village.',
@@ -643,6 +643,12 @@
         return Math.max(0, (v.troops[u] || 0) - (usedFrom[v.id] && usedFrom[v.id][u] || 0));
     }
 
+    // "0001 | 1 (443|492)" when the village name is known, otherwise just the coordinates
+    function targetLabel(row) {
+        var n = support.names[row.key];
+        return n ? n + ' (' + row.coord + ')' : row.coord;
+    }
+
     // Free mode: the defensive units of the world, with nothing "missing" (all typed by hand)
     function freeUnits() {
         var out = {};
@@ -745,7 +751,7 @@
             return (b.useful - a.useful) || a.dist - b.dist;
         });
 
-        var head = '<div class="sc-pick-head"><b>' + (row.free ? T.sendTitle(row.coord) : T.pickTitle(row.coord)) + '</b>' +
+        var head = '<div class="sc-pick-head"><b>' + escapeHtml(row.free ? T.sendTitle(targetLabel(row)) : T.pickTitle(targetLabel(row))) + '</b>' +
             (row.free ? '' : ' · ' + T.stillMissing + ' ' +
                 units.map(function (u) { return unitHeader(u) + ' <span class="sc-pill sc-minus">' + miss[u] + '</span>'; }).join(' ')) +
             '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
@@ -1092,7 +1098,7 @@
         var units = def.order.filter(function (u) {
             return def.rows.some(function (d) { return d.troops[u] > 0; });
         });
-        var head = '<div class="sc-pick-head"><b>' + T.wdTitle(row.coord) + '</b>' +
+        var head = '<div class="sc-pick-head"><b>' + escapeHtml(T.wdTitle(targetLabel(row))) + '</b>' +
             '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
             '<div class="sc-hint">' + T.wdHint + '</div>';
         if (!def.rows.length || !units.length) {
@@ -1101,7 +1107,8 @@
             return;
         }
         box.innerHTML = head +
-            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr><th>' + T.wdAll + '</th><th>' + T.village + '</th>' +
+            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr>' +
+            '<th><label><input type="checkbox" class="sc-wd-head"> ' + T.selectAll + '</label></th><th>' + T.village + '</th>' +
             units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
             '</tr></thead><tbody>' + def.rows.map(function (d, i) {
                 return '<tr><td><input type="checkbox" class="sc-wd-all" data-i="' + i + '"></td>' +
@@ -1132,18 +1139,38 @@
             return out;
         }
 
+        function amtInputs(i) {
+            return box.querySelectorAll('.sc-wd-amt[data-i="' + i + '"]');
+        }
+        // Ticks a village (with all its troops if nothing was typed) or unticks it (back to 0)
+        function selectVillage(i, on) {
+            var inputs = amtInputs(i);
+            var anyTyped = [].some.call(inputs, function (inp) { return toNumber(inp.value) > 0; });
+            [].forEach.call(inputs, function (inp) {
+                if (!on) inp.value = 0;
+                else if (!anyTyped) inp.value = inp.getAttribute('max');
+                inp.classList.toggle('sc-on', toNumber(inp.value) > 0);
+            });
+            var c = box.querySelector('.sc-wd-all[data-i="' + i + '"]');
+            if (c) c.checked = on;
+        }
+
         box.oninput = function (e) {
             if (!e.target.classList.contains('sc-wd-amt')) return;
             e.target.classList.toggle('sc-on', toNumber(e.target.value) > 0);
+            // Typing an amount selects the village; all at 0 unselects it
+            var i = e.target.getAttribute('data-i');
+            var any = [].some.call(amtInputs(i), function (inp) { return toNumber(inp.value) > 0; });
+            var c = box.querySelector('.sc-wd-all[data-i="' + i + '"]');
+            if (c) c.checked = any;
         };
         box.onchange = function (e) {
-            if (e.target.classList.contains('sc-wd-all')) {
-                // "All": every unit of that village to its maximum (or back to 0)
-                var i = e.target.getAttribute('data-i'), on = e.target.checked;
-                [].forEach.call(box.querySelectorAll('.sc-wd-amt[data-i="' + i + '"]'), function (inp) {
-                    inp.value = on ? inp.getAttribute('max') : 0;
-                    inp.classList.toggle('sc-on', on);
+            if (e.target.classList.contains('sc-wd-head')) {
+                [].forEach.call(box.querySelectorAll('.sc-wd-all'), function (c) {
+                    selectVillage(c.getAttribute('data-i'), e.target.checked);
                 });
+            } else if (e.target.classList.contains('sc-wd-all')) {
+                selectVillage(e.target.getAttribute('data-i'), e.target.checked);
             } else if (e.target.classList.contains('sc-wd-amt')) {
                 var max = +e.target.getAttribute('max');
                 e.target.value = Math.max(0, Math.min(toNumber(e.target.value), max));
