@@ -1199,24 +1199,37 @@
     // On the target's page (opened by the player), ticks each chosen origin village in "Defenses"
     // and writes the amounts to withdraw. It does NOT withdraw anything: the player clicks the game's button.
     function fillWithdraw(w, targetVillageId, chosen) {
-        var tries = 0;
+        var tries = 0, lastErr = '';
+        function log() {
+            console.log.apply(console, ['[SupportControlMunu] retirar:'].concat([].slice.call(arguments)));
+        }
+        log('esperando la página del pueblo', targetVillageId, chosen.map(function (c) { return c.d.coord + ' ' + JSON.stringify(c.send); }));
         var timer = setInterval(function () {
             tries++;
             try {
                 var d = w.document;
+                if (tries % 8 === 0) {
+                    log('intento', tries, 'url', w.location.href, 'estado', d.readyState,
+                        'marcada', d.documentElement.hasAttribute('data-sc-filled'), 'tabla', !!findDefTable(d));
+                }
                 var ready = d.readyState === 'complete' && !d.documentElement.hasAttribute('data-sc-filled') &&
                     new RegExp('[?&]id=' + targetVillageId + '(&|$)').test(w.location.search) && findDefTable(d);
                 if (ready) {
                     clearInterval(timer);
                     d.documentElement.setAttribute('data-sc-filled', '1');
                     var def = readDefRows(findDefTable(d));
+                    log('tabla encontrada, unidades', def.order.join(','), 'filas', def.rows.map(function (y) { return y.coord; }).join(' '));
                     var byKey = {};
                     def.rows.forEach(function (x) { byKey[x.key] = x; });
                     var done = 0;
                     chosen.forEach(function (c) {
                         var x = byKey[c.d.key];
-                        if (!x) return;
+                        if (!x) {
+                            log('no encuentro la fila de', c.d.coord);
+                            return;
+                        }
                         var box = x.tr.querySelector('input[type="checkbox"]');
+                        log('fila', c.d.coord, 'casilla', box && box.outerHTML);
                         if (box && !box.checked) box.click(); // the game fills the row with everything...
                         // ...so the amounts are written afterwards, looking the row up again each time
                         // (the game may rebuild it), and again a moment later in case it is slow
@@ -1224,7 +1237,14 @@
                             var t = findDefTable(d);
                             if (!t) return;
                             var fresh = readDefRows(t).rows.filter(function (y) { return y.key === c.d.key; })[0];
-                            if (fresh) writeWithdrawRow(w, fresh.tr, def.order, c.send);
+                            if (!fresh) {
+                                log('la fila de', c.d.coord, 'ha desaparecido');
+                                return;
+                            }
+                            log('casillas de la fila', [].map.call(fresh.tr.querySelectorAll('input'), function (inp) {
+                                return inp.type + ' name=' + inp.name + ' id=' + inp.id + ' value=' + inp.value + (inp.disabled ? ' (disabled)' : '');
+                            }).join(' | '));
+                            writeWithdrawRow(w, fresh.tr, def.order, c.send);
                         }
                         write();
                         setTimeout(write, 300);
@@ -1235,9 +1255,16 @@
                     el('pick-msg').textContent = done ? T.wdFilled(done) : T.wdFailed;
                     return;
                 }
-            } catch (e) { /* the tab is still loading */ }
+            } catch (e) {
+                // Normal while the tab is loading; logged in case it is a real error
+                if (String(e) !== lastErr) {
+                    lastErr = String(e);
+                    log('error', e);
+                }
+            }
             if (tries > 80) {
                 clearInterval(timer);
+                log('me rindo tras', tries, 'intentos');
                 el('pick-msg').textContent = T.wdFailed;
             }
         }, 250);
