@@ -105,6 +105,7 @@
             'Puedes escribir a mano cuántas manda cada pueblo (en amarillo); si lo borras, vuelve a calcularse solo. ' +
             'Luego pulsa «Rellenar apoyo masivo»: se abre el Apoyo masivo del juego ya rellenado y solo tienes que revisar y enviar.',
         selectAll: 'Todos',
+        group: 'Enviar desde el grupo:',
         fillMass: 'Rellenar apoyo masivo',
         nothingChecked: 'Marca al menos un pueblo que tenga tropas',
         targetIdError: 'No se pudo encontrar el pueblo objetivo en el juego',
@@ -173,6 +174,7 @@
             'You can type how many each village sends (yellow); clear it to go back to automatic. ' +
             'Then click "Fill mass support": the game\'s Mass support page opens filled in, ready for you to review and send.',
         selectAll: 'All',
+        group: 'Send from group:',
         fillMass: 'Fill mass support',
         nothingChecked: 'Tick at least one village that has troops',
         targetIdError: 'The target village could not be found in the game',
@@ -193,7 +195,9 @@
     var ICONS = {};      // unit -> game icon, taken from the header of the Support page
     var tableBB = '';    // last result as BBCode, for "Copy table"
     var lastTable = null;  // last pasted table, for the "Fill" buttons
-    var homePromise = null; // the player's troops at home, requested once and kept
+    var homeCache = {};     // group id ('' = the group selected in the game) -> troops at home, requested once and kept
+    var usedFrom = {};      // village id -> { unit: troops already filled in from it }, shared by all groups
+    var pickGroup = '';     // group chosen in the "Fill" list
 
     function el(name) {
         return document.getElementById(ID + '-' + name);
@@ -510,11 +514,14 @@
 
     // ---------- 4. Fill what is missing from one of the player's villages ----------
 
-    // Troops at home per own village (Overviews -> Troops -> At home), requested ONCE and kept
-    function loadHome() {
-        if (homePromise) return homePromise;
-        var url = game_data.link_base_pure + 'overview_villages&mode=units&type=own_home&page=-1';
-        homePromise = fetch(url, { credentials: 'same-origin' }).then(function (r) {
+    // Troops at home per own village (Overviews -> Troops -> At home), requested ONCE per group and kept.
+    // groupId '' = the group the player has selected in the game. The page also gives the group menu.
+    function loadHome(groupId) {
+        var key = groupId || '';
+        if (homeCache[key]) return homeCache[key];
+        var url = game_data.link_base_pure + 'overview_villages&mode=units&type=own_home&page=-1' +
+            (key ? '&group=' + encodeURIComponent(key) : '');
+        homeCache[key] = fetch(url, { credentials: 'same-origin' }).then(function (r) {
             if (!r.ok) throw new Error(T.httpError(r.status));
             return r.text();
         }).then(function (html) {
@@ -537,12 +544,37 @@
                 });
                 list.push(v);
             });
-            return list;
+            return { villages: list, groups: readGroups(doc) };
         }).catch(function (e) {
-            homePromise = null; // allow a retry later
+            delete homeCache[key]; // allow a retry later
             throw e;
         });
-        return homePromise;
+        return homeCache[key];
+    }
+
+    // Group menu of an overview page ("Groups: [OF] [DEF] >all<"): [{ id, name, selected }]
+    function readGroups(doc) {
+        var groups = [], seen = {};
+        var links = doc.querySelectorAll('a.group-menu-item, a[data-group-id]');
+        if (!links.length) links = doc.querySelectorAll('.vis_item a[href*="group="], .group-menu a[href*="group="]');
+        [].forEach.call(links, function (a) {
+            var m = /[?&]group=(\d+)/.exec(a.getAttribute('href') || '');
+            var id = a.getAttribute('data-group-id') || (m && m[1]);
+            var name = a.textContent.replace(/^[\s\[>]+|[\s\]<]+$/g, '');
+            if (id === null || id === undefined || !name || seen[id]) return;
+            seen[id] = true;
+            groups.push({ id: String(id), name: name, selected: false });
+        });
+        // The selected group is not a link: it is written as >name<
+        var sel = doc.querySelector('strong.group-menu-item, .vis_item strong, .group-menu strong');
+        var selName = sel && sel.textContent.replace(/^[\s\[>]+|[\s\]<]+$/g, '');
+        if (selName) groups.push({ id: '', name: selName, selected: true });
+        return groups;
+    }
+
+    // Troops a village still has at home, minus what has already been filled in from it
+    function avail(v, u) {
+        return Math.max(0, (v.troops[u] || 0) - (usedFrom[v.id] && usedFrom[v.id][u] || 0));
     }
 
     // What is still missing in a table row: { unit: n } (only units with n > 0)
@@ -560,8 +592,8 @@
         var box = el('picker');
         box.style.display = '';
         box.innerHTML = '<div class="sc-info">' + T.loadingHome + '</div>';
-        loadHome().then(function (villages) {
-            renderPicker(idx, villages);
+        loadHome(pickGroup).then(function (data) {
+            renderPicker(idx, data);
         }, function (e) {
             box.innerHTML = '<div class="sc-info sc-error">' + T.homeError(escapeHtml(e && e.message || e)) + '</div>';
         });
@@ -583,7 +615,7 @@
             Object.keys(left).forEach(function (u) {
                 var m = manual[o.v.id] && manual[o.v.id][u];
                 if (m === undefined) return;
-                var n = Math.min(m, o.v.troops[u] || 0);
+                var n = Math.min(m, avail(o.v, u));
                 o.send[u] = n;
                 o.total += n;
                 left[u] = Math.max(0, left[u] - n);
@@ -594,7 +626,7 @@
             if (!checked[o.v.id]) return;
             Object.keys(left).forEach(function (u) {
                 if (manual[o.v.id] && manual[o.v.id][u] !== undefined) return;
-                var n = Math.min(left[u], o.v.troops[u] || 0);
+                var n = Math.min(left[u], avail(o.v, u));
                 o.send[u] = n;
                 o.total += n;
                 left[u] -= n;
@@ -603,7 +635,24 @@
         return left;
     }
 
-    function renderPicker(idx, villages) {
+    // Drop-down with the player's village groups; the one selected in the game comes first
+    function groupSelect(groups) {
+        if (!groups || !groups.length) return '';
+        var current = groups.filter(function (g) { return g.selected; })[0];
+        var opts = groups.filter(function (g) { return !g.selected; });
+        var html = '<div class="sc-group-row">' + T.group + ' <select class="sc-group">';
+        if (current) {
+            html += '<option value=""' + (pickGroup === '' ? ' selected' : '') + '>' + escapeHtml(current.name) + '</option>';
+        }
+        opts.forEach(function (g) {
+            html += '<option value="' + escapeHtml(g.id) + '"' + (g.id === pickGroup ? ' selected' : '') + '>' +
+                escapeHtml(g.name) + '</option>';
+        });
+        return html + '</select></div>';
+    }
+
+    function renderPicker(idx, data) {
+        var villages = data.villages;
         var row = lastTable.rows[idx];
         var miss = missingFor(row);
         var units = Object.keys(miss);
@@ -615,7 +664,7 @@
         var list = villages.filter(function (v) {
             return coordKey(v.x, v.y) !== row.key;
         }).map(function (v) {
-            var useful = units.some(function (u) { return (v.troops[u] || 0) > 0; });
+            var useful = units.some(function (u) { return avail(v, u) > 0; });
             return { v: v, useful: useful, dist: Math.sqrt((v.x - tx) * (v.x - tx) + (v.y - ty) * (v.y - ty)) };
         }).sort(function (a, b) {
             return (b.useful - a.useful) || a.dist - b.dist;
@@ -624,6 +673,7 @@
         var head = '<div class="sc-pick-head"><b>' + T.pickTitle(row.coord) + '</b> · ' + T.stillMissing + ' ' +
             units.map(function (u) { return unitHeader(u) + ' <span class="sc-pill sc-minus">' + miss[u] + '</span>'; }).join(' ') +
             '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
+            groupSelect(data.groups) +
             '<div class="sc-hint">' + T.pickHint + '</div>';
 
         if (!units.length) {
@@ -643,7 +693,7 @@
                     '<td class="sc-coord" title="' + escapeHtml(o.v.name) + '">' + escapeHtml(o.v.coord) + '</td>' +
                     '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
                     units.map(function (u) {
-                        var n = o.v.troops[u] || 0;
+                        var n = avail(o.v, u);
                         return '<td class="sc-n">' + (n
                             ? '<input type="number" class="sc-amt" min="0" max="' + n + '" data-i="' + i + '" data-u="' + u + '"' +
                                 ' id="' + ID + '-p' + i + '-' + u + '" title="' + escapeHtml(T.units[u] || u) + '">'
@@ -687,7 +737,7 @@
             if (e.target.value === '') {
                 delete manual[id][u];
             } else {
-                manual[id][u] = Math.max(0, Math.min(toNumber(e.target.value), o.v.troops[u] || 0));
+                manual[id][u] = Math.max(0, Math.min(toNumber(e.target.value), avail(o.v, u)));
                 if (!checked[id]) {
                     checked[id] = true;
                     var c = box.querySelector('.sc-check[data-i="' + e.target.getAttribute('data-i') + '"]');
@@ -697,6 +747,11 @@
             refresh();
         };
         box.onchange = function (e) {
+            if (e.target.classList.contains('sc-group')) {
+                pickGroup = e.target.value;
+                openPicker(idx);
+                return;
+            }
             if (e.target.classList.contains('sc-amt')) {
                 // On leaving the box, show the amount as it will be used (capped to what the village has)
                 var o = list[+e.target.getAttribute('data-i')], u = e.target.getAttribute('data-u');
@@ -732,16 +787,17 @@
                 return;
             }
             targetId(row).then(function (id) {
-                fillMassSupport(w, id, chosen, function (missingRows) {
+                fillMassSupport(w, id, pickGroup, chosen, function (missingRows) {
                     // Count what was filled in, so a second round only covers the rest
                     row.sent = row.sent || {};
                     chosen.forEach(function (o) {
                         Object.keys(o.send).forEach(function (u) {
                             row.sent[u] = (row.sent[u] || 0) + o.send[u];
-                            o.v.troops[u] = (o.v.troops[u] || 0) - o.send[u];
+                            usedFrom[o.v.id] = usedFrom[o.v.id] || {};
+                            usedFrom[o.v.id][u] = (usedFrom[o.v.id][u] || 0) + o.send[u];
                         });
                     });
-                    renderPicker(idx, villages);
+                    renderPicker(idx, data);
                     el('pick-msg').textContent = T.massFilled(chosen.length - missingRows.length) +
                         (missingRows.length ? ' · ' + T.massMissingRows(missingRows.join(', ')) : '');
                 });
@@ -780,8 +836,10 @@
 
     // Opens the game's Mass support page for the target and fills in, per chosen village, its troops.
     // It does NOT send anything: the player reviews it and clicks the game's Send button.
-    function fillMassSupport(w, target, chosen, done) {
-        w.location.href = game_data.link_base_pure + 'place&mode=call&target=' + target;
+    function fillMassSupport(w, target, group, chosen, done) {
+        // Opened with the same group as the list, so the chosen villages are on the page
+        w.location.href = game_data.link_base_pure + 'place&mode=call&target=' + target +
+            (group ? '&group=' + encodeURIComponent(group) : '');
         var tries = 0;
         var timer = setInterval(function () {
             tries++;
@@ -906,6 +964,8 @@
         '#P .sc-pick-close{color:#80581a}',
         '#P .sc-of{color:#9a8458;font-size:10px}',
         '#P .sc-dim td{opacity:.5}',
+        '#P .sc-group-row{margin:4px 0 6px;font-weight:bold}',
+        '#P .sc-group{margin-left:4px;font:inherit;font-weight:normal;padding:1px 4px;border:1px solid #b99a5b;border-radius:3px;background:#fffaf0}',
         '#P .sc-amt{width:56px;padding:1px 3px;border:1px solid #c9ad72;border-radius:3px;background:#fffaf0;' +
             'font:inherit;text-align:right;color:#9a8458}',
         '#P .sc-amt.sc-on{color:#1d6b1d;font-weight:bold;border-color:#6aa45c}',
