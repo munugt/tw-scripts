@@ -457,7 +457,7 @@
             return '<tr><td class="sc-num">' + row.num + '</td><td class="sc-vname">' +
                 '<span class="sc-vn" data-key="' + row.key + '">' + escapeHtml(support.names[row.key] || '') + '</span> ' +
                 '<span class="sc-vc">' + row.coord + '</span></td><td>' +
-                escapeHtml(row.player) + '</td>' + cells + '<td class="sc-n">' + fillBtn + '</td></tr>';
+                escapeHtml(row.player) + '</td>' + cells + '<td class="sc-btns">' + fillBtn + '</td></tr>';
         }).join('');
 
         tableBB = bb +
@@ -519,7 +519,7 @@
                 '<td class="sc-oplayer" data-key="' + k + '"></td>' + units.map(function (u) {
                 var n = support.byVillage[k][u] || 0;
                 return '<td class="sc-n">' + (n || '<span class="sc-zero">·</span>') + '</td>';
-            }).join('') + '<td class="sc-n sc-btns">' +
+            }).join('') + '<td class="sc-btns">' +
                 '<button class="btn sc-fill sc-send-other" data-key="' + k + '" title="' + T.sendOtherTitle + '">' + T.fill + '</button> ' +
                 '<button class="btn sc-fill sc-wd-other" data-key="' + k + '" title="' + T.withdrawTitle + '">' + T.withdraw + '</button></td></tr>';
         }).join('');
@@ -1050,7 +1050,7 @@
     // ---------- Panel ----------
 
     var CSS = [
-        '#P{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:99999;width:600px;max-width:95vw;' +
+        '#P{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:99999;width:700px;max-width:95vw;' +
             'background:#f4e4bc;border:1px solid #5c3a0b;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.45);' +
             'font:12px Verdana,Arial,sans-serif;color:#3a2810;overflow:hidden;text-align:left}',
         '#P *{box-sizing:border-box}',
@@ -1113,7 +1113,8 @@
         '#P .sc-vname{white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}',
         '#P .sc-vn{font-weight:bold}',
         '#P .sc-vc{color:#8a7350;font-size:10px}',
-        '#P .sc-btns{white-space:nowrap}',
+        '#P .sc-btns{white-space:nowrap;text-align:left}',
+        '#P .sc-table td.sc-btns .btn{margin:0 2px 0 0}',
         '#P .sc-group-row{margin:4px 0 6px;font-weight:bold}',
         '#P .sc-group{margin-left:4px;font:inherit;font-weight:normal;padding:1px 4px;border:1px solid #b99a5b;border-radius:3px;background:#fffaf0}',
         '#P .sc-amt{width:56px;padding:1px 3px;border:1px solid #c9ad72;border-radius:3px;background:#fffaf0;' +
