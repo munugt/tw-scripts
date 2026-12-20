@@ -1,36 +1,51 @@
 /*
  * Name:     SupportControlMunu
  * Author:   munugt
- * Version:  2.0-beta (copia de pruebas de ControlApoyosMunu.js v1.6)
+ * Version:  2.0
  * Game:     Tribal Wars
  *
  * Description:
  *   Compares the troops the player already has supporting other villages with
  *   a support request table in BBCode (# | Target | Target player |
  *   [unit]...[/unit] ...) and shows, per village and per unit, how many are
- *   still missing and how many are in surplus.
+ *   still missing and how many are in surplus. From the same panel the player
+ *   can prepare the support still missing, or open a village to withdraw it.
  *
  *   1. When run, it reads the player's support from Overviews -> Troops ->
- *      Support (screen=overview_villages&mode=units&type=away_detail): the
- *      troops of the player's villages that are in each supported village,
- *      added up when a village is supported from several of them. The unit
- *      columns are taken from the game's own table, so it works on worlds
- *      with and without archers.
- *   2. It opens a panel where the player pastes the table and clicks
- *      "Calculate". "Copy table" copies the result as BBCode to the
- *      clipboard, to paste it into the in-game notebook or anywhere else.
- *   3. "Support in other villages" lists the villages where the player has
- *      troops that are not in the table, with the troops in each one.
+ *      Support (screen=overview_villages&mode=units&type=away_detail).
+ *   2. The player pastes the table and clicks "Calculate". "Copy table"
+ *      copies the result as BBCode.
+ *   3. "Fill" (per target): lists the player's own villages, with a drop-down
+ *      to choose the village group, their distance and their troops at home.
+ *      The player ticks villages and/or types amounts; what is missing is
+ *      shared out starting with the closest. "Fill mass support" opens the
+ *      game's Rally point -> Mass support page for that target with those
+ *      amounts written in. The player reviews it and clicks the game's
+ *      "Send support" button.
+ *   4. "Withdraw" (per target): opens the target's village page, where the
+ *      game lists the player's support under "Defenses", to send it back
+ *      there by hand.
+ *   5. "Support in other villages" lists the villages the player supports
+ *      that are not in the table, with village name, player, troops, and the
+ *      same "Fill" and "Withdraw" buttons.
  *
  *   The panel is shown in Spanish on Spanish-language markets and in English
  *   everywhere else.
  *
- * The script does NOT perform any automatic action in the game:
- *   - It does not send or withdraw troops or click any game buttons.
- *   - If it is run on the Support page itself (with all villages on one
- *     page), it reads that page from the screen and makes no request at all.
- *     From any other page it makes ONE single request, when it is opened, to
- *     the player's own Support page.
+ * The script does NOT send, withdraw or move troops:
+ *   - It never submits any game form. On the Mass support page it only ticks
+ *     the chosen villages and writes the amounts; the player presses "Send
+ *     support". 1 click = 1 fill action; no timers that act on the game.
+ *   - Requests, all to the game's own server and each one only once (kept
+ *     afterwards), always started by a player's click, never in a loop:
+ *       - the player's Support page, when the panel opens (none if run on it);
+ *       - Overviews -> Troops -> At home, once per village group chosen in
+ *         "Fill";
+ *       - the world's /map/village.txt and /map/player.txt, to show village
+ *         and player names and find a target's id;
+ *       - if a target's id is still unknown, the game's own target lookup
+ *         (the one its rally point uses).
+ *     This stays far below the limit of 5 requests per second.
  *   - It does not contact external servers or load third-party resources: the
  *     only images it shows are the game's own unit icons.
  *   - All configuration is done through the panel. It stores nothing.
