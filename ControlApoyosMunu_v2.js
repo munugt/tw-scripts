@@ -287,7 +287,7 @@
         var order = unitsFromHeader(table);
         var candidates = table.querySelectorAll('tr.row_a, tr.row_b');
         if (!candidates.length) candidates = table.querySelectorAll('tr');
-        var byVillage = {}, coords = {}, ids = {}, rows = 0;
+        var byVillage = {}, coords = {}, ids = {}, names = {}, rows = 0;
         [].forEach.call(candidates, function (tr) {
             // Only support rows: the ones that link to the supported village
             var a = tr.querySelector('.village_anchor a') || tr.querySelector('a[href*="screen=info_village"]');
@@ -302,6 +302,7 @@
             coords[k] = cs[cs.length - 1]; // as the game writes it
             var vid = /[?&]id=(\d+)/.exec(a.getAttribute('href') || '');
             if (vid) ids[k] = vid[1];
+            names[k] = villageName({ name: a.textContent.trim(), coord: coords[k] });
             if (!byVillage[k]) byVillage[k] = {};
             [].forEach.call(cells, function (td, i) {
                 var u = unitFromCell(td) || order[i];
@@ -309,7 +310,7 @@
             });
             rows++;
         });
-        return { byVillage: byVillage, coords: coords, ids: ids, order: order, rows: rows, villages: Object.keys(byVillage).length };
+        return { byVillage: byVillage, coords: coords, ids: ids, names: names, order: order, rows: rows, villages: Object.keys(byVillage).length };
     }
 
     // ---------- 2. The pasted table ----------
@@ -443,7 +444,9 @@
             bb += '[*]' + row.num + '[|][coord]' + row.coord + '[/coord][|]' +
                 (row.player ? '[player]' + row.player + '[/player]' : '') + bbCells + '\n';
             var fillBtn = ok ? '' : '<button class="btn sc-fill" data-row="' + idx + '" title="' + T.fillTitle + '">' + T.fill + '</button>';
-            return '<tr><td class="sc-num">' + row.num + '</td><td class="sc-coord">' + row.coord + '</td><td>' +
+            return '<tr><td class="sc-num">' + row.num + '</td><td class="sc-vname">' +
+                '<span class="sc-vn" data-key="' + row.key + '">' + escapeHtml(support.names[row.key] || '') + '</span> ' +
+                '<span class="sc-vc">' + row.coord + '</span></td><td>' +
                 escapeHtml(row.player) + '</td>' + cells + '<td class="sc-n">' + fillBtn + '</td></tr>';
         }).join('');
 
@@ -471,6 +474,7 @@
 
         lastTable = t;
         el('picker').style.display = 'none';
+        fillTargetNames(t);
         renderOthers(t);
         el('step1').style.display = 'none';
         el('step2').style.display = '';
@@ -813,6 +817,47 @@
                 el('pick-msg').textContent = T.targetIdError;
             });
         };
+    }
+
+    // All villages of the world (the game's own /map/village.txt), requested ONCE and only if
+    // a target's name or id is not known from the Support page: { 'x|y': { id, name } }
+    var worldPromise = null;
+    function loadWorld() {
+        if (worldPromise) return worldPromise;
+        worldPromise = fetch('/map/village.txt', { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) throw new Error(T.httpError(r.status));
+            return r.text();
+        }).then(function (txt) {
+            var map = {};
+            txt.split('\n').forEach(function (line) {
+                var f = line.split(',');
+                if (f.length < 4) return;
+                var name;
+                try { name = decodeURIComponent(f[1].replace(/\+/g, ' ')); } catch (e) { name = f[1]; }
+                map[coordKey(f[2], f[3])] = { id: f[0], name: name };
+            });
+            return map;
+        }).catch(function (e) {
+            worldPromise = null;
+            throw e;
+        });
+        return worldPromise;
+    }
+
+    // Writes the name of each target village in the table (from the Support page, or the world list)
+    function fillTargetNames(t) {
+        var unknown = t.rows.filter(function (row) { return !support.names[row.key]; });
+        if (!unknown.length) return;
+        loadWorld().then(function (world) {
+            unknown.forEach(function (row) {
+                var w = world[row.key];
+                if (!w) return;
+                support.names[row.key] = w.name;
+                targetIds[row.key] = targetIds[row.key] || w.id;
+                var span = el('result').querySelector('.sc-vn[data-key="' + row.key + '"]');
+                if (span) span.textContent = w.name;
+            });
+        }, function () { /* without names the table still works */ });
     }
 
     // Id of the target village: from the Support page if the player already supports it,
