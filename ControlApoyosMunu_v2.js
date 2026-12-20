@@ -58,7 +58,7 @@
 
     var ID = 'tw-supportcontrol-v2';
     var NAME = 'SupportControlMunu';
-    var VERSION = '2.0-beta';
+    var TAG = 'SINTM'; // shown next to the title
     if (document.getElementById(ID)) return; // already open: don't open it twice
 
     // ---------- Texts: Spanish on Spanish-language markets, English elsewhere ----------
@@ -1146,7 +1146,7 @@
     panel.id = ID;
     panel.innerHTML =
         '<style>' + CSS + '</style>' +
-        '<div class="sc-head" id="' + ID + '-title">' + NAME + ' 💀 <span class="sc-ver">v' + VERSION + '</span>' +
+        '<div class="sc-head" id="' + ID + '-title">' + NAME + ' 💀 <span class="sc-ver">' + TAG + '</span>' +
         '<span class="sc-close" id="' + ID + '-close" title="' + T.close + '">✖</span></div>' +
         '<div class="sc-body">' +
         '<div class="sc-info" id="' + ID + '-info">' + T.loading + '</div>' +
