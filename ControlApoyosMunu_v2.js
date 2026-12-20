@@ -1217,9 +1217,18 @@
                         var x = byKey[c.d.key];
                         if (!x) return;
                         var box = x.tr.querySelector('input[type="checkbox"]');
-                        if (box && !box.checked) box.click(); // the game may fill the row with everything...
-                        writeWithdrawRow(w, x.tr, def.order, c.send); // ...so the amounts are written afterwards
-                        setTimeout(function () { writeWithdrawRow(w, x.tr, def.order, c.send); }, 300);
+                        if (box && !box.checked) box.click(); // the game fills the row with everything...
+                        // ...so the amounts are written afterwards, looking the row up again each time
+                        // (the game may rebuild it), and again a moment later in case it is slow
+                        function write() {
+                            var t = findDefTable(d);
+                            if (!t) return;
+                            var fresh = readDefRows(t).rows.filter(function (y) { return y.key === c.d.key; })[0];
+                            if (fresh) writeWithdrawRow(w, fresh.tr, def.order, c.send);
+                        }
+                        write();
+                        setTimeout(write, 300);
+                        setTimeout(write, 900);
                         done++;
                     });
                     w.focus();
