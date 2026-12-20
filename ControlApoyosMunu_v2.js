@@ -799,11 +799,15 @@
                             missingRows.push(o.v.coord);
                             return;
                         }
-                        Object.keys(o.send).forEach(function (u) {
-                            if (o.send[u]) setField(w, d.querySelector('input[name="call[' + o.v.id + '][' + u + ']"]'), o.send[u]);
-                        });
-                        // The village's own checkbox is NOT ticked: the game would then fill the whole
-                        // row with all the troops it has, overwriting the amounts chosen in the panel
+                        // 1) Tick the village's checkbox: the game only sends ticked rows, and on ticking
+                        //    it fills the row with ALL the village's troops...
+                        var tr = anyInput.closest('tr');
+                        var box = tr && tr.querySelector('input[type="checkbox"]:not([name^="call["])');
+                        if (box && !box.checked) box.click();
+                        // 2) ...so afterwards the row is overwritten with the amounts chosen in the panel
+                        //    (again a moment later, in case the game fills it in with a delay)
+                        writeRow(w, tr || d, o);
+                        setTimeout(function () { writeRow(w, tr || d, o); }, 300);
                     });
                     d.documentElement.setAttribute('data-sc-filled', '1'); // so the next fill waits for a fresh page
                     w.focus();
@@ -816,6 +820,15 @@
                 el('pick-msg').textContent = T.fillFailed;
             }
         }, 250);
+    }
+
+    // Puts in a Mass support row exactly the troops chosen in the panel; the other units, empty
+    function writeRow(w, scope, o) {
+        [].forEach.call(scope.querySelectorAll('input[name^="call[' + o.v.id + ']["]'), function (inp) {
+            var m = /\]\[([a-z]+)\]$/.exec(inp.name);
+            if (!m || inp.type === 'checkbox' || inp.type === 'hidden') return;
+            setField(w, inp, o.send[m[1]] ? o.send[m[1]] : '');
+        });
     }
 
     // Writes a value and tells the game's own page that it changed
