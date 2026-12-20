@@ -121,6 +121,8 @@
         fillFailed: 'No se pudo rellenar el Apoyo masivo',
         closePicker: 'Cerrar lista',
         withdraw: 'Retirar',
+        sendTitle: function (coord) { return 'Enviar tropas a ' + coord; },
+        sendOtherTitle: 'Enviar más tropas a este pueblo desde los tuyos',
         withdrawTitle: 'Elige cuántas tropas retira cada uno de tus pueblos que apoyan este objetivo',
         loadingDef: 'Leyendo tus apoyos en este pueblo...',
         defError: function (msg) { return 'No se pudieron leer los apoyos de este pueblo: ' + msg; },
@@ -204,6 +206,8 @@
         fillFailed: 'Could not fill in the Mass support page',
         closePicker: 'Close list',
         withdraw: 'Withdraw',
+        sendTitle: function (coord) { return 'Send troops to ' + coord; },
+        sendOtherTitle: 'Send more troops to this village from yours',
         withdrawTitle: 'Choose how many troops each of your villages supporting this target withdraws',
         loadingDef: 'Reading your support in this village...',
         defError: function (msg) { return 'Could not read the support in this village: ' + msg; },
@@ -534,17 +538,38 @@
         });
 
         var rows = others.map(function (k) {
-            return '<tr><td class="sc-coord">' + support.coords[k] + '</td>' + units.map(function (u) {
+            return '<tr><td class="sc-vname"><span class="sc-vn sc-oname" data-key="' + k + '">' + escapeHtml(support.names[k] || '') +
+                '</span> <span class="sc-vc">' + support.coords[k] + '</span></td>' +
+                '<td class="sc-oplayer" data-key="' + k + '"></td>' + units.map(function (u) {
                 var n = support.byVillage[k][u] || 0;
                 return '<td class="sc-n">' + (n || '<span class="sc-zero">·</span>') + '</td>';
-            }).join('') + '<td class="sc-n"><button class="btn sc-fill sc-wd-other" data-key="' + k + '" title="' + T.withdrawTitle + '">' +
-                T.withdraw + '</button></td></tr>';
+            }).join('') + '<td class="sc-n sc-btns">' +
+                '<button class="btn sc-fill sc-send-other" data-key="' + k + '" title="' + T.sendOtherTitle + '">' + T.fill + '</button> ' +
+                '<button class="btn sc-fill sc-wd-other" data-key="' + k + '" title="' + T.withdrawTitle + '">' + T.withdraw + '</button></td></tr>';
         }).join('');
 
         el('others-list').innerHTML =
-            '<div class="sc-scroll"><table class="sc-table"><thead><tr><th>' + T.village + '</th>' +
+            '<div class="sc-scroll"><table class="sc-table"><thead><tr><th>' + T.village + '</th><th>' + T.player + '</th>' +
             units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
             '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+        fillOtherNames(others);
+    }
+
+    // Village and player names for "Support in other villages" (from the game's world lists, ONCE)
+    function fillOtherNames(others) {
+        Promise.all([loadWorld(), loadPlayers()]).then(function (res) {
+            var world = res[0], players = res[1];
+            others.forEach(function (k) {
+                var w = world[k];
+                if (!w) return;
+                if (!support.names[k]) support.names[k] = w.name;
+                targetIds[k] = targetIds[k] || w.id;
+                var n = el('others-list').querySelector('.sc-oname[data-key="' + k + '"]');
+                if (n) n.textContent = support.names[k];
+                var p = el('others-list').querySelector('.sc-oplayer[data-key="' + k + '"]');
+                if (p) p.textContent = players[w.player] || '';
+            });
+        }, function () { /* without names the list still works */ });
     }
 
     // ---------- 4. Fill what is missing from one of the player's villages ----------
@@ -618,6 +643,15 @@
         return Math.max(0, (v.troops[u] || 0) - (usedFrom[v.id] && usedFrom[v.id][u] || 0));
     }
 
+    // Free mode: the defensive units of the world, with nothing "missing" (all typed by hand)
+    function freeUnits() {
+        var out = {};
+        ['spear', 'sword', 'archer', 'spy', 'heavy'].forEach(function (u) {
+            if (support.order.indexOf(u) >= 0 || (game_data.units || []).indexOf(u) >= 0) out[u] = 0;
+        });
+        return out;
+    }
+
     // What is still missing in a table row: { unit: n } (only units with n > 0)
     function missingFor(row) {
         var have = support.byVillage[row.key] || {}, out = {};
@@ -628,13 +662,14 @@
         return out;
     }
 
-    function openPicker(idx) {
-        var row = lastTable.rows[idx];
+    // row: a table row, or { key, coord, free: true } for a village in "Support in other villages"
+    // (then nothing is "missing": the player types how many each village sends)
+    function openPicker(row) {
         var box = el('picker');
         box.style.display = '';
         box.innerHTML = '<div class="sc-info">' + T.loadingHome + '</div>';
         loadHome(pickGroup).then(function (data) {
-            renderPicker(idx, data);
+            renderPicker(row, data);
         }, function (e) {
             box.innerHTML = '<div class="sc-info sc-error">' + T.homeError(escapeHtml(e && e.message || e)) + '</div>';
         });
@@ -692,10 +727,9 @@
         return html + '</select></div>';
     }
 
-    function renderPicker(idx, data) {
+    function renderPicker(row, data) {
         var villages = data.villages;
-        var row = lastTable.rows[idx];
-        var miss = missingFor(row);
+        var miss = row.free ? freeUnits() : missingFor(row);
         var units = Object.keys(miss);
         var tx = +row.coord.split('|')[0], ty = +row.coord.split('|')[1];
         var checked = {};
@@ -711,8 +745,9 @@
             return (b.useful - a.useful) || a.dist - b.dist;
         });
 
-        var head = '<div class="sc-pick-head"><b>' + T.pickTitle(row.coord) + '</b> · ' + T.stillMissing + ' ' +
-            units.map(function (u) { return unitHeader(u) + ' <span class="sc-pill sc-minus">' + miss[u] + '</span>'; }).join(' ') +
+        var head = '<div class="sc-pick-head"><b>' + (row.free ? T.sendTitle(row.coord) : T.pickTitle(row.coord)) + '</b>' +
+            (row.free ? '' : ' · ' + T.stillMissing + ' ' +
+                units.map(function (u) { return unitHeader(u) + ' <span class="sc-pill sc-minus">' + miss[u] + '</span>'; }).join(' ')) +
             '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
             groupSelect(data.groups) +
             '<div class="sc-hint">' + T.pickHint + '</div>';
@@ -761,6 +796,10 @@
                 });
             });
             var rest = units.filter(function (u) { return left[u] > 0; });
+            if (row.free) {
+                el('left').innerHTML = '';
+                return;
+            }
             el('left').innerHTML = rest.length
                 ? T.stillAfter + ' ' + rest.map(function (u) {
                     return unitHeader(u) + ' <span class="sc-pill sc-minus">' + left[u] + '</span>';
@@ -791,7 +830,7 @@
         box.onchange = function (e) {
             if (e.target.classList.contains('sc-group')) {
                 pickGroup = e.target.value;
-                openPicker(idx);
+                openPicker(row);
                 return;
             }
             if (e.target.classList.contains('sc-amt')) {
@@ -839,7 +878,7 @@
                             usedFrom[o.v.id][u] = (usedFrom[o.v.id][u] || 0) + o.send[u];
                         });
                     });
-                    renderPicker(idx, data);
+                    renderPicker(row, data);
                     el('pick-msg').textContent = T.massFilled(chosen.length - missingRows.length) +
                         (missingRows.length ? ' · ' + T.massMissingRows(missingRows.join(', ')) : '');
                 });
@@ -865,7 +904,7 @@
                 if (f.length < 4) return;
                 var name;
                 try { name = decodeURIComponent(f[1].replace(/\+/g, ' ')); } catch (e) { name = f[1]; }
-                map[coordKey(f[2], f[3])] = { id: f[0], name: name };
+                map[coordKey(f[2], f[3])] = { id: f[0], name: name, player: f[4] };
             });
             return map;
         }).catch(function (e) {
@@ -873,6 +912,28 @@
             throw e;
         });
         return worldPromise;
+    }
+
+    // Player names of the world (the game's own /map/player.txt), requested ONCE: { id: name }
+    var playersPromise = null;
+    function loadPlayers() {
+        if (playersPromise) return playersPromise;
+        playersPromise = fetch('/map/player.txt', { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) throw new Error(T.httpError(r.status));
+            return r.text();
+        }).then(function (txt) {
+            var map = {};
+            txt.split('\n').forEach(function (line) {
+                var f = line.split(',');
+                if (f.length < 2) return;
+                try { map[f[0]] = decodeURIComponent(f[1].replace(/\+/g, ' ')); } catch (e) { map[f[0]] = f[1]; }
+            });
+            return map;
+        }).catch(function (e) {
+            playersPromise = null;
+            throw e;
+        });
+        return playersPromise;
     }
 
     // Writes the name of each target village in the table (from the Support page, or the world list)
@@ -1228,7 +1289,7 @@
         '#P .sc-table tfoot tr:first-child td{border-top:2px solid #a8853f}',
         '#P .sc-num{color:#8a7350}',
         '#P .sc-coord{white-space:nowrap}',
-        '#P details.sc-others{flex:1;min-width:0;border:1px solid #b99a5b;border-radius:4px;background:#fff5da}',
+        '#P details.sc-others{margin-top:8px;min-width:0;border:1px solid #b99a5b;border-radius:4px;background:#fff5da}',
         '#P details.sc-others summary{list-style:none;cursor:pointer;padding:5px 9px;font-weight:bold;display:flex;align-items:center;gap:6px;user-select:none}',
         '#P details.sc-others summary::-webkit-details-marker{display:none}',
         '#P details.sc-others summary:before{content:"▸";display:inline-block;color:#80581a;transition:transform .15s}',
@@ -1249,6 +1310,7 @@
         '#P .sc-vname{white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}',
         '#P .sc-vn{font-weight:bold}',
         '#P .sc-vc{color:#8a7350;font-size:10px}',
+        '#P .sc-btns{white-space:nowrap}',
         '#P .sc-group-row{margin:4px 0 6px;font-weight:bold}',
         '#P .sc-group{margin-left:4px;font:inherit;font-weight:normal;padding:1px 4px;border:1px solid #b99a5b;border-radius:3px;background:#fffaf0}',
         '#P .sc-amt{width:56px;padding:1px 3px;border:1px solid #c9ad72;border-radius:3px;background:#fffaf0;' +
@@ -1288,11 +1350,11 @@
         '<div class="sc-row sc-foot">' +
         '<button id="' + ID + '-back" class="btn">' + T.back + '</button>' +
         '<button id="' + ID + '-copy" class="btn" title="' + T.copyTitle + '">' + T.copy + '</button>' +
+        '</div>' +
         '<details class="sc-others" id="' + ID + '-others">' +
         '<summary>' + T.others + ' <span class="sc-badge" id="' + ID + '-others-count">0</span></summary>' +
         '<div class="sc-others-body" id="' + ID + '-others-list"></div>' +
         '</details>' +
-        '</div>' +
         '</div>' +
 
         '<div class="sc-status" id="' + ID + '-status"></div>' +
@@ -1325,14 +1387,17 @@
     el('result').addEventListener('click', function (e) {
         var b = e.target.closest('.sc-fill');
         if (!b) return;
-        if (b.classList.contains('sc-wd')) openWithdraw(lastTable.rows[+b.getAttribute('data-row')]);
-        else openPicker(+b.getAttribute('data-row'));
+        var row = lastTable.rows[+b.getAttribute('data-row')];
+        if (b.classList.contains('sc-wd')) openWithdraw(row);
+        else openPicker(row);
     });
     el('others-list').addEventListener('click', function (e) {
-        var b = e.target.closest('.sc-wd-other');
+        var b = e.target.closest('.sc-wd-other, .sc-send-other');
         if (!b) return;
         var k = b.getAttribute('data-key');
-        openWithdraw({ key: k, coord: support.coords[k] });
+        var row = { key: k, coord: support.coords[k], free: true };
+        if (b.classList.contains('sc-wd-other')) openWithdraw(row);
+        else openPicker(row);
     });
     el('copy').addEventListener('click', function () {
         var b = this;
