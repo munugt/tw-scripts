@@ -101,15 +101,22 @@
         homeError: function (msg) { return 'No se pudieron leer tus tropas en casa: ' + msg; },
         pickTitle: function (coord) { return 'Mandar lo que falta a ' + coord; },
         stillMissing: 'Faltan:',
-        pickHint: 'Elige un pueblo: se abre su plaza con el objetivo y las tropas rellenadas. Revisa y pulsa Apoyar en el juego.',
+        pickHint: 'Marca los pueblos desde los que quieres mandar: lo que falta se reparte empezando por el más cercano. ' +
+            'Luego pulsa «Rellenar apoyo masivo»: se abre el Apoyo masivo del juego ya rellenado y solo tienes que revisar y enviar.',
+        selectAll: 'Todos',
+        fillMass: 'Rellenar apoyo masivo',
+        nothingChecked: 'Marca al menos un pueblo que tenga tropas',
+        targetIdError: 'No se pudo encontrar el pueblo objetivo en el juego',
+        massFilled: function (n) { return '✔ Apoyo masivo rellenado con ' + n + ' pueblos: revísalo y pulsa Enviar en el juego'; },
+        massMissingRows: function (list) { return 'No encontré en el Apoyo masivo estos pueblos: ' + list; },
+        stillAfter: 'Seguirá faltando:',
         distance: 'Dist.',
         sends: 'Manda',
         use: 'Usar',
         nothing: 'Sin tropas',
         noHome: 'No tienes tropas en casa de las que faltan.',
         popupBlocked: 'El navegador ha bloqueado la pestaña: permite ventanas emergentes del juego',
-        filled: function (coord) { return '✔ Plaza de ' + coord + ' rellenada: revísala y pulsa Apoyar'; },
-        fillFailed: 'No se pudo rellenar la plaza de reuniones',
+        fillFailed: 'No se pudo rellenar el Apoyo masivo',
         closePicker: 'Cerrar lista'
     } : {
         units: {
@@ -161,15 +168,22 @@
         homeError: function (msg) { return 'Could not read your troops at home: ' + msg; },
         pickTitle: function (coord) { return 'Send what is missing to ' + coord; },
         stillMissing: 'Missing:',
-        pickHint: 'Choose a village: its rally point opens with the target and troops filled in. Review it and click Support in the game.',
+        pickHint: 'Tick the villages you want to send from: what is missing is shared out starting with the closest. ' +
+            'Then click "Fill mass support": the game\'s Mass support page opens filled in, ready for you to review and send.',
+        selectAll: 'All',
+        fillMass: 'Fill mass support',
+        nothingChecked: 'Tick at least one village that has troops',
+        targetIdError: 'The target village could not be found in the game',
+        massFilled: function (n) { return '✔ Mass support filled in with ' + n + ' villages: review it and click Send in the game'; },
+        massMissingRows: function (list) { return 'These villages were not found on the Mass support page: ' + list; },
+        stillAfter: 'Still missing after this:',
         distance: 'Dist.',
         sends: 'Sends',
         use: 'Use',
         nothing: 'No troops',
         noHome: 'You have none of the missing troops at home.',
         popupBlocked: 'The browser blocked the tab: allow pop-ups for the game',
-        filled: function (coord) { return '✔ Rally point of ' + coord + ' filled in: review it and click Support'; },
-        fillFailed: 'Could not fill in the rally point',
+        fillFailed: 'Could not fill in the Mass support page',
         closePicker: 'Close list'
     };
 
@@ -267,7 +281,7 @@
         var order = unitsFromHeader(table);
         var candidates = table.querySelectorAll('tr.row_a, tr.row_b');
         if (!candidates.length) candidates = table.querySelectorAll('tr');
-        var byVillage = {}, coords = {}, rows = 0;
+        var byVillage = {}, coords = {}, ids = {}, rows = 0;
         [].forEach.call(candidates, function (tr) {
             // Only support rows: the ones that link to the supported village
             var a = tr.querySelector('.village_anchor a') || tr.querySelector('a[href*="screen=info_village"]');
@@ -280,6 +294,8 @@
             var xy = cs[cs.length - 1].split('|'); // the last one, in case the village name has numbers
             var k = coordKey(xy[0], xy[1]);
             coords[k] = cs[cs.length - 1]; // as the game writes it
+            var vid = /[?&]id=(\d+)/.exec(a.getAttribute('href') || '');
+            if (vid) ids[k] = vid[1];
             if (!byVillage[k]) byVillage[k] = {};
             [].forEach.call(cells, function (td, i) {
                 var u = unitFromCell(td) || order[i];
@@ -287,7 +303,7 @@
             });
             rows++;
         });
-        return { byVillage: byVillage, coords: coords, order: order, rows: rows, villages: Object.keys(byVillage).length };
+        return { byVillage: byVillage, coords: coords, ids: ids, order: order, rows: rows, villages: Object.keys(byVillage).length };
     }
 
     // ---------- 2. The pasted table ----------
@@ -550,21 +566,36 @@
         box.scrollIntoView({ block: 'nearest' });
     }
 
+    // Shares out what is missing among the ticked villages, closest first
+    function plan(list, miss, checked) {
+        var left = {};
+        Object.keys(miss).forEach(function (u) { left[u] = miss[u]; });
+        list.forEach(function (o) {
+            o.send = {};
+            o.total = 0;
+            if (!checked[o.v.id]) return;
+            Object.keys(left).forEach(function (u) {
+                var n = Math.min(left[u], o.v.troops[u] || 0);
+                o.send[u] = n;
+                o.total += n;
+                left[u] -= n;
+            });
+        });
+        return left;
+    }
+
     function renderPicker(idx, villages) {
         var row = lastTable.rows[idx];
         var miss = missingFor(row);
         var units = Object.keys(miss);
         var tx = +row.coord.split('|')[0], ty = +row.coord.split('|')[1];
+        var checked = {};
 
         var list = villages.map(function (v) {
-            var send = {}, total = 0;
-            units.forEach(function (u) {
-                send[u] = Math.min(miss[u], v.troops[u] || 0);
-                total += send[u];
-            });
-            return { v: v, send: send, total: total, dist: Math.sqrt((v.x - tx) * (v.x - tx) + (v.y - ty) * (v.y - ty)) };
+            var useful = units.some(function (u) { return (v.troops[u] || 0) > 0; });
+            return { v: v, useful: useful, dist: Math.sqrt((v.x - tx) * (v.x - tx) + (v.y - ty) * (v.y - ty)) };
         }).sort(function (a, b) {
-            return (b.total > 0) - (a.total > 0) || a.dist - b.dist;
+            return (b.useful - a.useful) || a.dist - b.dist;
         });
 
         var head = '<div class="sc-pick-head"><b>' + T.pickTitle(row.coord) + '</b> · ' + T.stillMissing + ' ' +
@@ -576,86 +607,161 @@
             el('picker').innerHTML = head;
             return;
         }
-        var useful = list.filter(function (o) { return o.total > 0; }).length;
-
-        var rows = list.map(function (o, i) {
-            return '<tr' + (o.total ? '' : ' class="sc-dim"') + '><td class="sc-coord">' + escapeHtml(o.v.coord) + '</td>' +
-                '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
-                units.map(function (u) {
-                    var n = o.v.troops[u] || 0;
-                    return '<td class="sc-n" title="' + escapeHtml(T.units[u] || u) + '">' +
-                        (o.send[u] ? '<b>' + o.send[u] + '</b>' : '<span class="sc-zero">0</span>') +
-                        '<span class="sc-of"> / ' + n + '</span></td>';
-                }).join('') +
-                '<td class="sc-n">' + (o.total
-                    ? '<button class="btn sc-use" data-i="' + i + '">' + T.use + '</button>'
-                    : '<span class="sc-zero">' + T.nothing + '</span>') + '</td></tr>';
-        }).join('');
 
         el('picker').innerHTML = head +
-            (useful ? '' : '<div class="sc-empty">' + T.noHome + '</div>') +
-            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr><th>' + T.village + '</th><th class="sc-n">' + T.distance + '</th>' +
+            (list.some(function (o) { return o.useful; }) ? '' : '<div class="sc-empty">' + T.noHome + '</div>') +
+            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr>' +
+            '<th><label><input type="checkbox" class="sc-all"> ' + T.selectAll + '</label></th>' +
+            '<th>' + T.village + '</th><th class="sc-n">' + T.distance + '</th>' +
             units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
-            '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+            '</tr></thead><tbody>' + list.map(function (o, i) {
+                return '<tr' + (o.useful ? '' : ' class="sc-dim"') + '>' +
+                    '<td>' + (o.useful ? '<input type="checkbox" class="sc-check" data-i="' + i + '">' : '') + '</td>' +
+                    '<td class="sc-coord" title="' + escapeHtml(o.v.name) + '">' + escapeHtml(o.v.coord) + '</td>' +
+                    '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
+                    units.map(function (u) {
+                        return '<td class="sc-n" id="' + ID + '-p' + i + '-' + u + '"></td>';
+                    }).join('') + '</tr>';
+            }).join('') + '</tbody></table></div>' +
+            '<div class="sc-row"><button class="btn sc-mass">' + T.fillMass + '</button>' +
+            '<span id="' + ID + '-left"></span></div>' +
             '<div class="sc-pick-msg" id="' + ID + '-pick-msg"></div>';
 
-        el('picker').onclick = function (e) {
+        // Shows, per village, "sends / has" and what would still be missing
+        function refresh() {
+            var left = plan(list, miss, checked);
+            list.forEach(function (o, i) {
+                units.forEach(function (u) {
+                    var n = o.v.troops[u] || 0, send = o.send[u] || 0;
+                    el('p' + i + '-' + u).innerHTML = (send ? '<b class="sc-send">' + send + '</b>' : '<span class="sc-zero">0</span>') +
+                        '<span class="sc-of"> / ' + n + '</span>';
+                });
+            });
+            var rest = units.filter(function (u) { return left[u] > 0; });
+            el('left').innerHTML = rest.length
+                ? T.stillAfter + ' ' + rest.map(function (u) {
+                    return unitHeader(u) + ' <span class="sc-pill sc-minus">' + left[u] + '</span>';
+                }).join(' ')
+                : '<span class="sc-pill sc-ok">✔</span>';
+        }
+        refresh();
+
+        var box = el('picker');
+        box.onchange = function (e) {
+            if (e.target.classList.contains('sc-all')) {
+                [].forEach.call(box.querySelectorAll('.sc-check'), function (c) {
+                    c.checked = e.target.checked;
+                    checked[list[+c.getAttribute('data-i')].v.id] = c.checked;
+                });
+            } else if (e.target.classList.contains('sc-check')) {
+                checked[list[+e.target.getAttribute('data-i')].v.id] = e.target.checked;
+            }
+            refresh();
+        };
+        box.onclick = function (e) {
             if (e.target.classList.contains('sc-pick-close')) {
-                el('picker').style.display = 'none';
+                box.style.display = 'none';
                 return;
             }
-            var b = e.target.closest('.sc-use');
-            if (!b) return;
-            var o = list[+b.getAttribute('data-i')];
-            fillRallyPoint(o.v, row, o.send, function () {
-                // Count what was filled in, so the next village only covers the rest
-                row.sent = row.sent || {};
-                Object.keys(o.send).forEach(function (u) {
-                    row.sent[u] = (row.sent[u] || 0) + o.send[u];
-                    o.v.troops[u] = (o.v.troops[u] || 0) - o.send[u];
+            if (!e.target.classList.contains('sc-mass')) return;
+            plan(list, miss, checked);
+            var chosen = list.filter(function (o) { return o.total > 0; });
+            if (!chosen.length) {
+                el('pick-msg').textContent = T.nothingChecked;
+                return;
+            }
+            // Open the tab now (still inside the click, so the browser does not block it)
+            var w = window.open('about:blank', ID + '-place');
+            if (!w) {
+                el('pick-msg').textContent = T.popupBlocked;
+                return;
+            }
+            targetId(row).then(function (id) {
+                fillMassSupport(w, id, chosen, function (missingRows) {
+                    // Count what was filled in, so a second round only covers the rest
+                    row.sent = row.sent || {};
+                    chosen.forEach(function (o) {
+                        Object.keys(o.send).forEach(function (u) {
+                            row.sent[u] = (row.sent[u] || 0) + o.send[u];
+                            o.v.troops[u] = (o.v.troops[u] || 0) - o.send[u];
+                        });
+                    });
+                    renderPicker(idx, villages);
+                    el('pick-msg').textContent = T.massFilled(chosen.length - missingRows.length) +
+                        (missingRows.length ? ' · ' + T.massMissingRows(missingRows.join(', ')) : '');
                 });
-                renderPicker(idx, villages);
-                el('pick-msg').textContent = T.filled(o.v.coord);
+            }, function () {
+                w.close();
+                el('pick-msg').textContent = T.targetIdError;
             });
         };
     }
 
-    // Opens the rally point of village v in another tab and fills in the target and troops.
-    // It does NOT send anything: the player reviews it and clicks the game's Support button.
-    function fillRallyPoint(v, row, send, done) {
-        var url = game_data.link_base_pure.replace(/village=\d+/, 'village=' + v.id) + 'place';
-        var w = window.open(url, ID + '-place');
-        if (!w) {
-            el('pick-msg').textContent = T.popupBlocked;
-            return;
-        }
+    // Id of the target village: from the Support page if the player already supports it,
+    // otherwise asked ONCE to the game (the same lookup its rally point uses)
+    var targetIds = {};
+    function targetId(row) {
+        var known = support.ids[row.key] || targetIds[row.key];
+        if (known) return Promise.resolve(known);
+        var url = game_data.link_base_pure + 'api&ajax=target_selection&input=' + encodeURIComponent(row.coord) + '&type=coord';
+        return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) throw new Error(T.httpError(r.status));
+            return r.json();
+        }).then(function (data) {
+            var xy = row.coord.split('|'), found = null;
+            (function search(o) {
+                if (found || !o || typeof o !== 'object') return;
+                if (o.id && +o.x === +xy[0] && +o.y === +xy[1]) {
+                    found = String(o.id);
+                    return;
+                }
+                Object.keys(o).forEach(function (k) { search(o[k]); });
+            })(data);
+            if (!found) throw new Error('not found');
+            targetIds[row.key] = found;
+            return found;
+        });
+    }
+
+    // Opens the game's Mass support page for the target and fills in, per chosen village, its troops.
+    // It does NOT send anything: the player reviews it and clicks the game's Send button.
+    function fillMassSupport(w, target, chosen, done) {
+        w.location.href = game_data.link_base_pure + 'place&mode=call&target=' + target;
         var tries = 0;
         var timer = setInterval(function () {
             tries++;
             try {
                 var d = w.document;
                 var ready = d.readyState === 'complete' && !d.documentElement.hasAttribute('data-sc-filled') &&
-                    new RegExp('village=' + v.id + '(&|$)').test(w.location.search) &&
-                    d.querySelector('[id^="unit_input_"]');
+                    /[?&]mode=call(&|$)/.test(w.location.search) &&
+                    d.querySelector('input[name^="call["]');
                 if (ready) {
                     clearInterval(timer);
-                    var xy = row.coord.split('|');
-                    setField(w, d.querySelector('input[name="input"]'), row.coord);
-                    setField(w, d.querySelector('input[name="x"]'), xy[0]);
-                    setField(w, d.querySelector('input[name="y"]'), xy[1]);
-                    [].forEach.call(d.querySelectorAll('[id^="unit_input_"]'), function (inp) {
-                        setField(w, inp, '');
+                    [].forEach.call(d.querySelectorAll('input[name^="call["]'), function (inp) {
+                        if (inp.type !== 'checkbox' && inp.type !== 'hidden') setField(w, inp, '');
                     });
-                    Object.keys(send).forEach(function (u) {
-                        if (send[u]) setField(w, d.getElementById('unit_input_' + u), send[u]);
+                    var missingRows = [];
+                    chosen.forEach(function (o) {
+                        var anyInput = d.querySelector('input[name^="call[' + o.v.id + ']"]');
+                        if (!anyInput) {
+                            missingRows.push(o.v.coord);
+                            return;
+                        }
+                        Object.keys(o.send).forEach(function (u) {
+                            if (o.send[u]) setField(w, d.querySelector('input[name="call[' + o.v.id + '][' + u + ']"]'), o.send[u]);
+                        });
+                        // Tick the village's own checkbox, if the page has one
+                        var tr = anyInput.closest('tr');
+                        var box = tr && tr.querySelector('input[type="checkbox"]:not([name^="call["])');
+                        if (box && !box.checked) box.click();
                     });
                     d.documentElement.setAttribute('data-sc-filled', '1'); // so the next fill waits for a fresh page
                     w.focus();
-                    done();
+                    done(missingRows);
                     return;
                 }
             } catch (e) { /* the tab is still loading */ }
-            if (tries > 60) {
+            if (tries > 80) {
                 clearInterval(timer);
                 el('pick-msg').textContent = T.fillFailed;
             }
@@ -734,6 +840,8 @@
         '#P .sc-pick-close{color:#80581a}',
         '#P .sc-of{color:#9a8458;font-size:10px}',
         '#P .sc-dim td{opacity:.5}',
+        '#P .sc-send{color:#1d6b1d}',
+        '#P .sc-pick-list label{font-weight:bold;cursor:pointer;white-space:nowrap}',
         '#P .sc-pick-msg{margin-top:6px;font-weight:bold;color:#1d6b1d}',
         '#P .sc-pick-msg:empty{display:none}',
         '#P .sc-status:empty{display:none}'
