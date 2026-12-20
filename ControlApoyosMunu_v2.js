@@ -572,6 +572,12 @@
         return groups;
     }
 
+    // "munu95s village 3 (435|488) K44" -> "munu95s village 3"
+    function villageName(v) {
+        var n = v.name.replace(/\s*\(\d{1,3}\|\d{1,3}\)\s*K?\d*\s*$/, '').trim();
+        return n || v.coord;
+    }
+
     // Troops a village still has at home, minus what has already been filled in from it
     function avail(v, u) {
         return Math.max(0, (v.troops[u] || 0) - (usedFrom[v.id] && usedFrom[v.id][u] || 0));
@@ -690,7 +696,8 @@
             '</tr></thead><tbody>' + list.map(function (o, i) {
                 return '<tr' + (o.useful ? '' : ' class="sc-dim"') + '>' +
                     '<td>' + (o.useful ? '<input type="checkbox" class="sc-check" data-i="' + i + '">' : '') + '</td>' +
-                    '<td class="sc-coord" title="' + escapeHtml(o.v.name) + '">' + escapeHtml(o.v.coord) + '</td>' +
+                    '<td class="sc-vname" title="' + escapeHtml(o.v.name) + '"><span class="sc-vn">' + escapeHtml(villageName(o.v)) +
+                        '</span> <span class="sc-vc">' + escapeHtml(o.v.coord) + '</span></td>' +
                     '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
                     units.map(function (u) {
                         var n = avail(o.v, u);
@@ -964,6 +971,9 @@
         '#P .sc-pick-close{color:#80581a}',
         '#P .sc-of{color:#9a8458;font-size:10px}',
         '#P .sc-dim td{opacity:.5}',
+        '#P .sc-vname{white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis}',
+        '#P .sc-vn{font-weight:bold}',
+        '#P .sc-vc{color:#8a7350;font-size:10px}',
         '#P .sc-group-row{margin:4px 0 6px;font-weight:bold}',
         '#P .sc-group{margin-left:4px;font:inherit;font-weight:normal;padding:1px 4px;border:1px solid #b99a5b;border-radius:3px;background:#fffaf0}',
         '#P .sc-amt{width:56px;padding:1px 3px;border:1px solid #c9ad72;border-radius:3px;background:#fffaf0;' +
