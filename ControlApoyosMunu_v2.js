@@ -537,13 +537,14 @@
             return '<tr><td class="sc-coord">' + support.coords[k] + '</td>' + units.map(function (u) {
                 var n = support.byVillage[k][u] || 0;
                 return '<td class="sc-n">' + (n || '<span class="sc-zero">·</span>') + '</td>';
-            }).join('') + '</tr>';
+            }).join('') + '<td class="sc-n"><button class="btn sc-fill sc-wd-other" data-key="' + k + '" title="' + T.withdrawTitle + '">' +
+                T.withdraw + '</button></td></tr>';
         }).join('');
 
         el('others-list').innerHTML =
             '<div class="sc-scroll"><table class="sc-table"><thead><tr><th>' + T.village + '</th>' +
             units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
-            '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+            '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
     // ---------- 4. Fill what is missing from one of the player's villages ----------
@@ -1004,8 +1005,8 @@
         return game_data.link_base_pure + 'info_village&id=' + id;
     }
 
-    function openWithdraw(idx) {
-        var row = lastTable.rows[idx];
+    // row: a table row, or { key, coord } for a village in "Support in other villages"
+    function openWithdraw(row) {
         var box = el('picker');
         box.style.display = '';
         box.innerHTML = '<div class="sc-info">' + T.loadingDef + '</div>';
@@ -1324,8 +1325,14 @@
     el('result').addEventListener('click', function (e) {
         var b = e.target.closest('.sc-fill');
         if (!b) return;
-        if (b.classList.contains('sc-wd')) openWithdraw(+b.getAttribute('data-row'));
+        if (b.classList.contains('sc-wd')) openWithdraw(lastTable.rows[+b.getAttribute('data-row')]);
         else openPicker(+b.getAttribute('data-row'));
+    });
+    el('others-list').addEventListener('click', function (e) {
+        var b = e.target.closest('.sc-wd-other');
+        if (!b) return;
+        var k = b.getAttribute('data-key');
+        openWithdraw({ key: k, coord: support.coords[k] });
     });
     el('copy').addEventListener('click', function () {
         var b = this;
