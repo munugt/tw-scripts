@@ -43,7 +43,7 @@
 
     var ID = 'tw-supportcontrol-v2';
     var NAME = 'SupportControlMunu';
-    var VERSION = '1.6';
+    var VERSION = '2.0-beta';
     if (document.getElementById(ID)) return; // already open: don't open it twice
 
     // ---------- Texts: Spanish on Spanish-language markets, English elsewhere ----------
@@ -94,7 +94,23 @@
         others: 'Apoyos en otros pueblos',
         village: 'Pueblo',
         noOthers: 'No tienes apoyos fuera de la tabla.',
-        close: 'Cerrar'
+        close: 'Cerrar',
+        fill: 'Rellenar',
+        fillTitle: 'Elige desde qué pueblo tuyo mandar lo que falta',
+        loadingHome: 'Leyendo las tropas que tienes en casa...',
+        homeError: function (msg) { return 'No se pudieron leer tus tropas en casa: ' + msg; },
+        pickTitle: function (coord) { return 'Mandar lo que falta a ' + coord; },
+        stillMissing: 'Faltan:',
+        pickHint: 'Elige un pueblo: se abre su plaza con el objetivo y las tropas rellenadas. Revisa y pulsa Apoyar en el juego.',
+        distance: 'Dist.',
+        sends: 'Manda',
+        use: 'Usar',
+        nothing: 'Sin tropas',
+        noHome: 'No tienes tropas en casa de las que faltan.',
+        popupBlocked: 'El navegador ha bloqueado la pestaña: permite ventanas emergentes del juego',
+        filled: function (coord) { return '✔ Plaza de ' + coord + ' rellenada: revísala y pulsa Apoyar'; },
+        fillFailed: 'No se pudo rellenar la plaza de reuniones',
+        closePicker: 'Cerrar lista'
     } : {
         units: {
             spear: 'Spear', sword: 'Sword', axe: 'Axe', archer: 'Archer', spy: 'Scout', light: 'Light cav.',
@@ -138,12 +154,30 @@
         others: 'Support in other villages',
         village: 'Village',
         noOthers: 'You have no support outside the table.',
-        close: 'Close'
+        close: 'Close',
+        fill: 'Fill',
+        fillTitle: 'Choose which of your villages sends what is missing',
+        loadingHome: 'Reading the troops you have at home...',
+        homeError: function (msg) { return 'Could not read your troops at home: ' + msg; },
+        pickTitle: function (coord) { return 'Send what is missing to ' + coord; },
+        stillMissing: 'Missing:',
+        pickHint: 'Choose a village: its rally point opens with the target and troops filled in. Review it and click Support in the game.',
+        distance: 'Dist.',
+        sends: 'Sends',
+        use: 'Use',
+        nothing: 'No troops',
+        noHome: 'You have none of the missing troops at home.',
+        popupBlocked: 'The browser blocked the tab: allow pop-ups for the game',
+        filled: function (coord) { return '✔ Rally point of ' + coord + ' filled in: review it and click Support'; },
+        fillFailed: 'Could not fill in the rally point',
+        closePicker: 'Close list'
     };
 
     var support = null;  // { byVillage: { 'x|y': { spear: n, ... } }, coords, order, rows, villages }
     var ICONS = {};      // unit -> game icon, taken from the header of the Support page
     var tableBB = '';    // last result as BBCode, for "Copy table"
+    var lastTable = null;  // last pasted table, for the "Fill" buttons
+    var homePromise = null; // the player's troops at home, requested once and kept
 
     function el(name) {
         return document.getElementById(ID + '-' + name);
@@ -369,7 +403,7 @@
         var bb = '[table]\n[**]#[||]' + T.target + '[||]' + T.player +
             t.units.map(function (u) { return '[||][unit]' + u + '[/unit]'; }).join('') + '[/**]\n';
 
-        var body = t.rows.map(function (row) {
+        var body = t.rows.map(function (row, idx) {
             var have = support.byVillage[row.key] || {};
             var ok = true, bbCells = '';
             var cells = t.units.map(function (u) {
@@ -386,8 +420,9 @@
             if (ok) complete++;
             bb += '[*]' + row.num + '[|][coord]' + row.coord + '[/coord][|]' +
                 (row.player ? '[player]' + row.player + '[/player]' : '') + bbCells + '\n';
+            var fillBtn = ok ? '' : '<button class="btn sc-fill" data-row="' + idx + '" title="' + T.fillTitle + '">' + T.fill + '</button>';
             return '<tr><td class="sc-num">' + row.num + '</td><td class="sc-coord">' + row.coord + '</td><td>' +
-                escapeHtml(row.player) + '</td>' + cells + '</tr>';
+                escapeHtml(row.player) + '</td>' + cells + '<td class="sc-n">' + fillBtn + '</td></tr>';
         }).join('');
 
         tableBB = bb +
@@ -402,16 +437,18 @@
         el('result').innerHTML =
             '<table class="sc-table"><thead><tr><th>#</th><th>' + T.target + '</th><th>' + T.player + '</th>' +
             t.units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
-            '</tr></thead><tbody>' + body + '</tbody><tfoot>' +
+            '<th></th></tr></thead><tbody>' + body + '</tbody><tfoot>' +
             '<tr><td colspan="3">' + T.totalMissing + '</td>' +
-            t.units.map(function (u) { return totalCell(missing[u], 'sc-minus'); }).join('') + '</tr>' +
+            t.units.map(function (u) { return totalCell(missing[u], 'sc-minus'); }).join('') + '<td></td></tr>' +
             '<tr><td colspan="3">' + T.totalSurplus + '</td>' +
-            t.units.map(function (u) { return totalCell(surplus[u], 'sc-plus'); }).join('') + '</tr>' +
+            t.units.map(function (u) { return totalCell(surplus[u], 'sc-plus'); }).join('') + '<td></td></tr>' +
             '</tfoot></table>';
 
         el('bar').style.width = Math.round(complete * 100 / t.rows.length) + '%';
         el('complete').innerHTML = T.complete(complete, t.rows.length);
 
+        lastTable = t;
+        el('picker').style.display = 'none';
         renderOthers(t);
         el('step1').style.display = 'none';
         el('step2').style.display = '';
@@ -451,6 +488,187 @@
             '<div class="sc-scroll"><table class="sc-table"><thead><tr><th>' + T.village + '</th>' +
             units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
             '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
+
+    // ---------- 4. Fill what is missing from one of the player's villages ----------
+
+    // Troops at home per own village (Overviews -> Troops -> At home), requested ONCE and kept
+    function loadHome() {
+        if (homePromise) return homePromise;
+        var url = game_data.link_base_pure + 'overview_villages&mode=units&type=own_home&page=-1';
+        homePromise = fetch(url, { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) throw new Error(T.httpError(r.status));
+            return r.text();
+        }).then(function (html) {
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var table = doc.querySelector('#units_table');
+            if (!table) throw new Error(T.noTable);
+            var order = unitsFromHeader(table);
+            var list = [];
+            [].forEach.call(table.querySelectorAll('tr'), function (tr) {
+                var a = tr.querySelector('a[href*="village="]');
+                var cells = tr.querySelectorAll('td.unit-item');
+                var id = a && /village=(\d+)/.exec(a.getAttribute('href'));
+                var cs = a && a.textContent.match(/\d{1,3}\|\d{1,3}/g);
+                if (!id || !cs || !cells.length) return;
+                var xy = cs[cs.length - 1].split('|');
+                var v = { id: id[1], coord: cs[cs.length - 1], x: +xy[0], y: +xy[1], name: a.textContent.trim(), troops: {} };
+                [].forEach.call(cells, function (td, i) {
+                    var u = unitFromCell(td) || order[i];
+                    v.troops[u] = (v.troops[u] || 0) + toNumber(td.textContent);
+                });
+                list.push(v);
+            });
+            return list;
+        }).catch(function (e) {
+            homePromise = null; // allow a retry later
+            throw e;
+        });
+        return homePromise;
+    }
+
+    // What is still missing in a table row: { unit: n } (only units with n > 0)
+    function missingFor(row) {
+        var have = support.byVillage[row.key] || {}, out = {};
+        lastTable.units.forEach(function (u) {
+            var d = row.wanted[u] - (have[u] || 0) - (row.sent && row.sent[u] || 0);
+            if (d > 0) out[u] = d;
+        });
+        return out;
+    }
+
+    function openPicker(idx) {
+        var row = lastTable.rows[idx];
+        var box = el('picker');
+        box.style.display = '';
+        box.innerHTML = '<div class="sc-info">' + T.loadingHome + '</div>';
+        loadHome().then(function (villages) {
+            renderPicker(idx, villages);
+        }, function (e) {
+            box.innerHTML = '<div class="sc-info sc-error">' + T.homeError(escapeHtml(e && e.message || e)) + '</div>';
+        });
+        box.scrollIntoView({ block: 'nearest' });
+    }
+
+    function renderPicker(idx, villages) {
+        var row = lastTable.rows[idx];
+        var miss = missingFor(row);
+        var units = Object.keys(miss);
+        var tx = +row.coord.split('|')[0], ty = +row.coord.split('|')[1];
+
+        var list = villages.map(function (v) {
+            var send = {}, total = 0;
+            units.forEach(function (u) {
+                send[u] = Math.min(miss[u], v.troops[u] || 0);
+                total += send[u];
+            });
+            return { v: v, send: send, total: total, dist: Math.sqrt((v.x - tx) * (v.x - tx) + (v.y - ty) * (v.y - ty)) };
+        }).sort(function (a, b) {
+            return (b.total > 0) - (a.total > 0) || a.dist - b.dist;
+        });
+
+        var head = '<div class="sc-pick-head"><b>' + T.pickTitle(row.coord) + '</b> · ' + T.stillMissing + ' ' +
+            units.map(function (u) { return unitHeader(u) + ' <span class="sc-pill sc-minus">' + miss[u] + '</span>'; }).join(' ') +
+            '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
+            '<div class="sc-hint">' + T.pickHint + '</div>';
+
+        if (!units.length) {
+            el('picker').innerHTML = head;
+            return;
+        }
+        var useful = list.filter(function (o) { return o.total > 0; }).length;
+
+        var rows = list.map(function (o, i) {
+            return '<tr' + (o.total ? '' : ' class="sc-dim"') + '><td class="sc-coord">' + escapeHtml(o.v.coord) + '</td>' +
+                '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
+                units.map(function (u) {
+                    var n = o.v.troops[u] || 0;
+                    return '<td class="sc-n" title="' + escapeHtml(T.units[u] || u) + '">' +
+                        (o.send[u] ? '<b>' + o.send[u] + '</b>' : '<span class="sc-zero">0</span>') +
+                        '<span class="sc-of"> / ' + n + '</span></td>';
+                }).join('') +
+                '<td class="sc-n">' + (o.total
+                    ? '<button class="btn sc-use" data-i="' + i + '">' + T.use + '</button>'
+                    : '<span class="sc-zero">' + T.nothing + '</span>') + '</td></tr>';
+        }).join('');
+
+        el('picker').innerHTML = head +
+            (useful ? '' : '<div class="sc-empty">' + T.noHome + '</div>') +
+            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr><th>' + T.village + '</th><th class="sc-n">' + T.distance + '</th>' +
+            units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
+            '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+            '<div class="sc-pick-msg" id="' + ID + '-pick-msg"></div>';
+
+        el('picker').onclick = function (e) {
+            if (e.target.classList.contains('sc-pick-close')) {
+                el('picker').style.display = 'none';
+                return;
+            }
+            var b = e.target.closest('.sc-use');
+            if (!b) return;
+            var o = list[+b.getAttribute('data-i')];
+            fillRallyPoint(o.v, row, o.send, function () {
+                // Count what was filled in, so the next village only covers the rest
+                row.sent = row.sent || {};
+                Object.keys(o.send).forEach(function (u) {
+                    row.sent[u] = (row.sent[u] || 0) + o.send[u];
+                    o.v.troops[u] = (o.v.troops[u] || 0) - o.send[u];
+                });
+                renderPicker(idx, villages);
+                el('pick-msg').textContent = T.filled(o.v.coord);
+            });
+        };
+    }
+
+    // Opens the rally point of village v in another tab and fills in the target and troops.
+    // It does NOT send anything: the player reviews it and clicks the game's Support button.
+    function fillRallyPoint(v, row, send, done) {
+        var url = game_data.link_base_pure.replace(/village=\d+/, 'village=' + v.id) + 'place';
+        var w = window.open(url, ID + '-place');
+        if (!w) {
+            el('pick-msg').textContent = T.popupBlocked;
+            return;
+        }
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            try {
+                var d = w.document;
+                var ready = d.readyState === 'complete' && !d.documentElement.hasAttribute('data-sc-filled') &&
+                    new RegExp('village=' + v.id + '(&|$)').test(w.location.search) &&
+                    d.querySelector('[id^="unit_input_"]');
+                if (ready) {
+                    clearInterval(timer);
+                    var xy = row.coord.split('|');
+                    setField(w, d.querySelector('input[name="input"]'), row.coord);
+                    setField(w, d.querySelector('input[name="x"]'), xy[0]);
+                    setField(w, d.querySelector('input[name="y"]'), xy[1]);
+                    [].forEach.call(d.querySelectorAll('[id^="unit_input_"]'), function (inp) {
+                        setField(w, inp, '');
+                    });
+                    Object.keys(send).forEach(function (u) {
+                        if (send[u]) setField(w, d.getElementById('unit_input_' + u), send[u]);
+                    });
+                    d.documentElement.setAttribute('data-sc-filled', '1'); // so the next fill waits for a fresh page
+                    w.focus();
+                    done();
+                    return;
+                }
+            } catch (e) { /* the tab is still loading */ }
+            if (tries > 60) {
+                clearInterval(timer);
+                el('pick-msg').textContent = T.fillFailed;
+            }
+        }, 250);
+    }
+
+    // Writes a value and tells the game's own page that it changed
+    function setField(w, input, value) {
+        if (!input) return;
+        input.value = value;
+        ['input', 'change', 'keyup'].forEach(function (type) {
+            input.dispatchEvent(new w.Event(type, { bubbles: true }));
+        });
     }
 
     // ---------- Panel ----------
@@ -508,6 +726,16 @@
         '#P .sc-others-body{padding:8px}',
         '#P .sc-empty{color:#7a6440;font-style:italic}',
         '#P .sc-status{margin-top:8px;font-weight:bold;color:#a30000}',
+        '#P .sc-fill{padding:1px 6px;font-size:11px}',
+        '#P .sc-picker{margin-top:10px;padding:8px;border:1px solid #b99a5b;border-left:4px solid #80581a;border-radius:4px;background:#fff5da}',
+        '#P .sc-pick-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px}',
+        '#P .sc-pick-head img{width:16px;height:16px;vertical-align:middle}',
+        '#P .sc-pick-list{max-height:200px;margin-top:6px}',
+        '#P .sc-pick-close{color:#80581a}',
+        '#P .sc-of{color:#9a8458;font-size:10px}',
+        '#P .sc-dim td{opacity:.5}',
+        '#P .sc-pick-msg{margin-top:6px;font-weight:bold;color:#1d6b1d}',
+        '#P .sc-pick-msg:empty{display:none}',
         '#P .sc-status:empty{display:none}'
     ].join('\n').replace(/#P/g, '#' + ID);
 
@@ -534,6 +762,7 @@
         '<span class="sc-pill sc-ok">' + T.exact + '</span>' +
         '<span class="sc-hint">' + T.hint + '</span></div>' +
         '<div class="sc-scroll" id="' + ID + '-result"></div>' +
+        '<div class="sc-picker" id="' + ID + '-picker" style="display:none;"></div>' +
         '<div class="sc-row sc-foot">' +
         '<button id="' + ID + '-back" class="btn">' + T.back + '</button>' +
         '<button id="' + ID + '-copy" class="btn" title="' + T.copyTitle + '">' + T.copy + '</button>' +
@@ -571,6 +800,10 @@
     });
 
     el('calculate').addEventListener('click', calculate);
+    el('result').addEventListener('click', function (e) {
+        var b = e.target.closest('.sc-fill');
+        if (b) openPicker(+b.getAttribute('data-row'));
+    });
     el('copy').addEventListener('click', function () {
         var b = this;
         copyToClipboard(tableBB).then(function () {
