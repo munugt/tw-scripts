@@ -611,7 +611,10 @@
         var checked = {};
         var manual = {}; // village id -> { unit: amount typed by hand }
 
-        var list = villages.map(function (v) {
+        // The target itself is left out: a village cannot support itself
+        var list = villages.filter(function (v) {
+            return coordKey(v.x, v.y) !== row.key;
+        }).map(function (v) {
             var useful = units.some(function (u) { return (v.troops[u] || 0) > 0; });
             return { v: v, useful: useful, dist: Math.sqrt((v.x - tx) * (v.x - tx) + (v.y - ty) * (v.y - ty)) };
         }).sort(function (a, b) {
