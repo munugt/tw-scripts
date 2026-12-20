@@ -802,10 +802,8 @@
                         Object.keys(o.send).forEach(function (u) {
                             if (o.send[u]) setField(w, d.querySelector('input[name="call[' + o.v.id + '][' + u + ']"]'), o.send[u]);
                         });
-                        // Tick the village's own checkbox, if the page has one
-                        var tr = anyInput.closest('tr');
-                        var box = tr && tr.querySelector('input[type="checkbox"]:not([name^="call["])');
-                        if (box && !box.checked) box.click();
+                        // The village's own checkbox is NOT ticked: the game would then fill the whole
+                        // row with all the troops it has, overwriting the amounts chosen in the panel
                     });
                     d.documentElement.setAttribute('data-sc-filled', '1'); // so the next fill waits for a fresh page
                     w.focus();
