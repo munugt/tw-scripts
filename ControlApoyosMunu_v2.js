@@ -123,19 +123,7 @@
         withdraw: 'Retirar',
         sendTitle: function (coord) { return 'Enviar tropas a ' + coord; },
         sendOtherTitle: 'Enviar más tropas a este pueblo desde los tuyos',
-        withdrawTitle: 'Elige cuántas tropas retira cada uno de tus pueblos que apoyan este objetivo',
-        loadingDef: 'Leyendo tus apoyos en este pueblo...',
-        defError: function (msg) { return 'No se pudieron leer los apoyos de este pueblo: ' + msg; },
-        noDefTable: 'no se encuentra la tabla de Defensas del pueblo',
-        wdTitle: function (coord) { return 'Retirar tropas de ' + coord; },
-        wdHint: 'Marca los pueblos que retiran (si no escribes nada, retiran todo) o escribe cuántas tropas retira cada uno. Luego pulsa «Rellenar retirada»: se abre el pueblo ' +
-            'con las cantidades puestas en Defensas y solo tienes que revisar y pulsar «Retirar» en el juego.',
-        wdAll: 'Todo',
-        wdNone: 'No tienes tropas en este pueblo.',
-        wdFill: 'Rellenar retirada',
-        wdNothing: 'Escribe alguna cantidad para retirar',
-        wdFilled: function (n) { return '✔ Retirada rellenada en ' + n + ' pueblos: revísala y pulsa «Retirar» en el juego'; },
-        wdFailed: 'No se pudo rellenar la retirada en la página del pueblo'
+        withdrawTitle: 'Abre el pueblo en el juego, donde salen tus apoyos (Defensas) para retirarlos'
     } : {
         units: {
             spear: 'Spear', sword: 'Sword', axe: 'Axe', archer: 'Archer', spy: 'Scout', light: 'Light cav.',
@@ -208,19 +196,7 @@
         withdraw: 'Withdraw',
         sendTitle: function (coord) { return 'Send troops to ' + coord; },
         sendOtherTitle: 'Send more troops to this village from yours',
-        withdrawTitle: 'Choose how many troops each of your villages supporting this target withdraws',
-        loadingDef: 'Reading your support in this village...',
-        defError: function (msg) { return 'Could not read the support in this village: ' + msg; },
-        noDefTable: 'the village\'s Defenses table was not found',
-        wdTitle: function (coord) { return 'Withdraw troops from ' + coord; },
-        wdHint: 'Tick the villages that withdraw (with nothing typed, they withdraw everything) or type how many troops each one withdraws. Then click "Fill withdrawal": the village opens ' +
-            'with the amounts filled in under Defenses, ready for you to review and click "Send back" in the game.',
-        wdAll: 'All',
-        wdNone: 'You have no troops in this village.',
-        wdFill: 'Fill withdrawal',
-        wdNothing: 'Type some amount to withdraw',
-        wdFilled: function (n) { return '✔ Withdrawal filled in for ' + n + ' villages: review it and click "Send back" in the game'; },
-        wdFailed: 'Could not fill in the withdrawal on the village page'
+        withdrawTitle: 'Opens the village in the game, where your support is listed (Defenses) to send it back'
     };
 
     var support = null;  // { byVillage: { 'x|y': { spear: n, ... } }, coords, order, rows, villages }
@@ -1033,259 +1009,23 @@
         }, 250);
     }
 
-    // ---------- 5. Withdraw troops from a target, choosing the amount per own village ----------
+    // ---------- 5. Withdraw: opens the target's page, where the game lists your support ("Defenses") ----------
 
-    // The village's "Defenses" table (screen=info_village): unit icons in the header and one row
-    // per origin village, with a checkbox to select it
-    function findDefTable(doc) {
-        var found = null;
-        [].forEach.call(doc.querySelectorAll('table'), function (t) {
-            if (t.querySelector('table')) return; // only innermost tables
-            var hasUnits = t.querySelector('th img[src*="unit_"], th [data-unit]');
-            var hasRow = [].some.call(t.querySelectorAll('tr'), function (tr) {
-                return tr.querySelector('input[type="checkbox"]') && /\d{1,3}\|\d{1,3}/.test(tr.textContent) && tr.querySelector('td');
-            });
-            if (hasUnits && hasRow) found = t;
-        });
-        return found;
-    }
-
-    // Rows of the Defenses table: [{ key, coord, name, troops: { unit: n }, tr }]
-    function readDefRows(table) {
-        var order = unitsFromHeader(table);
-        var rows = [];
-        [].forEach.call(table.querySelectorAll('tr'), function (tr) {
-            var tds = tr.querySelectorAll('td');
-            var cs = tds.length && tds[0].textContent.match(/\d{1,3}\|\d{1,3}/g);
-            if (!cs || !tr.querySelector('input[type="checkbox"]')) return;
-            var c = cs[cs.length - 1], xy = c.split('|');
-            var row = { key: coordKey(xy[0], xy[1]), coord: c, name: villageName({ name: tds[0].textContent.trim(), coord: c }), troops: {}, tr: tr };
-            order.forEach(function (u, i) {
-                if (tds[i + 1]) row.troops[u] = toNumber(tds[i + 1].textContent);
-            });
-            rows.push(row);
-        });
-        return { order: order, rows: rows };
-    }
-
-    function infoUrl(id) {
-        return game_data.link_base_pure + 'info_village&id=' + id;
-    }
-
-    // row: a table row, or { key, coord } for a village in "Support in other villages"
+    // row: a table row, or { key, coord } for a village in "Support in other villages".
+    // It only opens the game's page: the player chooses there what to send back.
     function openWithdraw(row) {
-        var box = el('picker');
-        box.style.display = '';
-        box.innerHTML = '<div class="sc-info">' + T.loadingDef + '</div>';
-        box.scrollIntoView({ block: 'nearest' });
-        targetId(row).then(function (id) {
-            // ONE request: the target's own page, where the game lists your support in it
-            return fetch(infoUrl(id), { credentials: 'same-origin' }).then(function (r) {
-                if (!r.ok) throw new Error(T.httpError(r.status));
-                return r.text();
-            }).then(function (html) {
-                var table = findDefTable(new DOMParser().parseFromString(html, 'text/html'));
-                if (!table) throw new Error(T.noDefTable);
-                renderWithdraw(row, id, readDefRows(table));
-            });
-        }).catch(function (e) {
-            box.innerHTML = '<div class="sc-info sc-error">' + T.defError(escapeHtml(e && e.message || e)) + '</div>';
-        });
-    }
-
-    function renderWithdraw(row, targetVillageId, def) {
-        var box = el('picker');
-        var units = def.order.filter(function (u) {
-            return def.rows.some(function (d) { return d.troops[u] > 0; });
-        });
-        var head = '<div class="sc-pick-head"><b>' + escapeHtml(T.wdTitle(targetLabel(row))) + '</b>' +
-            '<span class="sc-close sc-pick-close" title="' + T.closePicker + '">✖</span></div>' +
-            '<div class="sc-hint">' + T.wdHint + '</div>';
-        if (!def.rows.length || !units.length) {
-            box.innerHTML = head + '<div class="sc-empty">' + T.wdNone + '</div>';
-            box.onclick = function (e) { if (e.target.classList.contains('sc-pick-close')) box.style.display = 'none'; };
+        // Open the tab now (still inside the click, so the browser does not block it)
+        var w = window.open('about:blank', ID + '-place');
+        if (!w) {
+            setStatus(T.popupBlocked);
             return;
         }
-        box.innerHTML = head +
-            '<div class="sc-scroll sc-pick-list"><table class="sc-table"><thead><tr>' +
-            '<th><label><input type="checkbox" class="sc-wd-head"> ' + T.selectAll + '</label></th><th>' + T.village + '</th>' +
-            units.map(function (u) { return '<th class="sc-n">' + unitHeader(u) + '</th>'; }).join('') +
-            '</tr></thead><tbody>' + def.rows.map(function (d, i) {
-                return '<tr><td><input type="checkbox" class="sc-wd-all" data-i="' + i + '"></td>' +
-                    '<td class="sc-vname" title="' + escapeHtml(d.name) + '"><span class="sc-vn">' + escapeHtml(d.name) +
-                    '</span> <span class="sc-vc">' + escapeHtml(d.coord) + '</span></td>' +
-                    units.map(function (u) {
-                        var n = d.troops[u] || 0;
-                        return '<td class="sc-n">' + (n
-                            ? '<input type="number" class="sc-amt sc-wd-amt" min="0" max="' + n + '" value="0" data-i="' + i + '" data-u="' + u + '">'
-                            : '<span class="sc-zero">0</span>') + '<span class="sc-of"> / ' + n + '</span></td>';
-                    }).join('') + '</tr>';
-            }).join('') + '</tbody></table></div>' +
-            '<div class="sc-row"><button class="btn sc-wd-fill">' + T.wdFill + '</button></div>' +
-            '<div class="sc-pick-msg" id="' + ID + '-pick-msg"></div>';
-
-        function amounts() {
-            var out = [];
-            def.rows.forEach(function (d, i) {
-                var send = {}, total = 0;
-                [].forEach.call(box.querySelectorAll('.sc-wd-amt[data-i="' + i + '"]'), function (inp) {
-                    var u = inp.getAttribute('data-u');
-                    var n = Math.max(0, Math.min(toNumber(inp.value), d.troops[u] || 0));
-                    send[u] = n;
-                    total += n;
-                });
-                if (total) out.push({ d: d, send: send });
-            });
-            return out;
-        }
-
-        function amtInputs(i) {
-            return box.querySelectorAll('.sc-wd-amt[data-i="' + i + '"]');
-        }
-        // Ticks a village (with all its troops if nothing was typed) or unticks it (back to 0)
-        function selectVillage(i, on) {
-            var inputs = amtInputs(i);
-            var anyTyped = [].some.call(inputs, function (inp) { return toNumber(inp.value) > 0; });
-            [].forEach.call(inputs, function (inp) {
-                if (!on) inp.value = 0;
-                else if (!anyTyped) inp.value = inp.getAttribute('max');
-                inp.classList.toggle('sc-on', toNumber(inp.value) > 0);
-            });
-            var c = box.querySelector('.sc-wd-all[data-i="' + i + '"]');
-            if (c) c.checked = on;
-        }
-
-        box.oninput = function (e) {
-            if (!e.target.classList.contains('sc-wd-amt')) return;
-            e.target.classList.toggle('sc-on', toNumber(e.target.value) > 0);
-            // Typing an amount selects the village; all at 0 unselects it
-            var i = e.target.getAttribute('data-i');
-            var any = [].some.call(amtInputs(i), function (inp) { return toNumber(inp.value) > 0; });
-            var c = box.querySelector('.sc-wd-all[data-i="' + i + '"]');
-            if (c) c.checked = any;
-        };
-        box.onchange = function (e) {
-            if (e.target.classList.contains('sc-wd-head')) {
-                [].forEach.call(box.querySelectorAll('.sc-wd-all'), function (c) {
-                    selectVillage(c.getAttribute('data-i'), e.target.checked);
-                });
-            } else if (e.target.classList.contains('sc-wd-all')) {
-                selectVillage(e.target.getAttribute('data-i'), e.target.checked);
-            } else if (e.target.classList.contains('sc-wd-amt')) {
-                var max = +e.target.getAttribute('max');
-                e.target.value = Math.max(0, Math.min(toNumber(e.target.value), max));
-            }
-        };
-        box.onclick = function (e) {
-            if (e.target.classList.contains('sc-pick-close')) {
-                box.style.display = 'none';
-                return;
-            }
-            if (!e.target.classList.contains('sc-wd-fill')) return;
-            var chosen = amounts();
-            if (!chosen.length) {
-                el('pick-msg').textContent = T.wdNothing;
-                return;
-            }
-            var w = window.open(infoUrl(targetVillageId), ID + '-place');
-            if (!w) {
-                el('pick-msg').textContent = T.popupBlocked;
-                return;
-            }
-            fillWithdraw(w, targetVillageId, chosen);
-        };
-    }
-
-    // On the target's page (opened by the player), ticks each chosen origin village in "Defenses"
-    // and writes the amounts to withdraw. It does NOT withdraw anything: the player clicks the game's button.
-    function fillWithdraw(w, targetVillageId, chosen) {
-        var tries = 0, lastErr = '';
-        function log() {
-            console.log.apply(console, ['[SupportControlMunu] retirar:'].concat([].slice.call(arguments)));
-        }
-        log('esperando la página del pueblo', targetVillageId, chosen.map(function (c) { return c.d.coord + ' ' + JSON.stringify(c.send); }));
-        var timer = setInterval(function () {
-            tries++;
-            try {
-                var d = w.document;
-                if (tries % 8 === 0) {
-                    log('intento', tries, 'url', w.location.href, 'estado', d.readyState,
-                        'marcada', d.documentElement.hasAttribute('data-sc-filled'), 'tabla', !!findDefTable(d));
-                }
-                var ready = d.readyState === 'complete' && !d.documentElement.hasAttribute('data-sc-filled') &&
-                    new RegExp('[?&]id=' + targetVillageId + '(&|$)').test(w.location.search) && findDefTable(d);
-                if (ready) {
-                    clearInterval(timer);
-                    d.documentElement.setAttribute('data-sc-filled', '1');
-                    var def = readDefRows(findDefTable(d));
-                    log('tabla encontrada, unidades', def.order.join(','), 'filas', def.rows.map(function (y) { return y.coord; }).join(' '));
-                    var byKey = {};
-                    def.rows.forEach(function (x) { byKey[x.key] = x; });
-                    var done = 0;
-                    chosen.forEach(function (c) {
-                        var x = byKey[c.d.key];
-                        if (!x) {
-                            log('no encuentro la fila de', c.d.coord);
-                            return;
-                        }
-                        var box = x.tr.querySelector('input[type="checkbox"]');
-                        log('fila', c.d.coord, 'casilla', box && box.outerHTML);
-                        if (box && !box.checked) box.click(); // the game fills the row with everything...
-                        // ...so the amounts are written afterwards, looking the row up again each time
-                        // (the game may rebuild it), and again a moment later in case it is slow
-                        function write() {
-                            var t = findDefTable(d);
-                            if (!t) return;
-                            var fresh = readDefRows(t).rows.filter(function (y) { return y.key === c.d.key; })[0];
-                            if (!fresh) {
-                                log('la fila de', c.d.coord, 'ha desaparecido');
-                                return;
-                            }
-                            log('casillas de la fila', [].map.call(fresh.tr.querySelectorAll('input'), function (inp) {
-                                return inp.type + ' name=' + inp.name + ' id=' + inp.id + ' value=' + inp.value + (inp.disabled ? ' (disabled)' : '');
-                            }).join(' | '));
-                            writeWithdrawRow(w, fresh.tr, def.order, c.send);
-                        }
-                        write();
-                        setTimeout(write, 300);
-                        setTimeout(write, 900);
-                        done++;
-                    });
-                    w.focus();
-                    el('pick-msg').textContent = done ? T.wdFilled(done) : T.wdFailed;
-                    return;
-                }
-            } catch (e) {
-                // Normal while the tab is loading; logged in case it is a real error
-                if (String(e) !== lastErr) {
-                    lastErr = String(e);
-                    log('error', e);
-                }
-            }
-            if (tries > 80) {
-                clearInterval(timer);
-                log('me rindo tras', tries, 'intentos');
-                el('pick-msg').textContent = T.wdFailed;
-            }
-        }, 250);
-    }
-
-    // Writes in one Defenses row the amount to withdraw per unit (0 for the others)
-    function writeWithdrawRow(w, tr, order, send) {
-        var tds = tr.querySelectorAll('td');
-        [].forEach.call(tr.querySelectorAll('input'), function (inp) {
-            if (inp.type === 'checkbox' || inp.type === 'hidden') return;
-            // Unit from the field's name (…[spear], unit_input_spear…) or, failing that, from its column
-            var u = null;
-            order.forEach(function (unit) {
-                if (!u && new RegExp('(^|[^a-z])' + unit + '([^a-z]|$)').test(inp.name || inp.id || '')) u = unit;
-            });
-            if (!u) {
-                var td = inp.closest('td');
-                var col = [].indexOf.call(tds, td);
-                if (col > 0) u = order[col - 1];
-            }
-            if (u) setField(w, inp, send[u] ? send[u] : 0);
+        targetId(row).then(function (id) {
+            w.location.href = game_data.link_base_pure + 'info_village&id=' + id;
+            w.focus();
+        }, function () {
+            w.close();
+            setStatus(T.targetIdError);
         });
     }
 
