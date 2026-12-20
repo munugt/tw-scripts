@@ -102,6 +102,7 @@
         pickTitle: function (coord) { return 'Mandar lo que falta a ' + coord; },
         stillMissing: 'Faltan:',
         pickHint: 'Marca los pueblos desde los que quieres mandar: lo que falta se reparte empezando por el más cercano. ' +
+            'Puedes escribir a mano cuántas manda cada pueblo (en amarillo); si lo borras, vuelve a calcularse solo. ' +
             'Luego pulsa «Rellenar apoyo masivo»: se abre el Apoyo masivo del juego ya rellenado y solo tienes que revisar y enviar.',
         selectAll: 'Todos',
         fillMass: 'Rellenar apoyo masivo',
@@ -169,6 +170,7 @@
         pickTitle: function (coord) { return 'Send what is missing to ' + coord; },
         stillMissing: 'Missing:',
         pickHint: 'Tick the villages you want to send from: what is missing is shared out starting with the closest. ' +
+            'You can type how many each village sends (yellow); clear it to go back to automatic. ' +
             'Then click "Fill mass support": the game\'s Mass support page opens filled in, ready for you to review and send.',
         selectAll: 'All',
         fillMass: 'Fill mass support',
@@ -566,15 +568,32 @@
         box.scrollIntoView({ block: 'nearest' });
     }
 
-    // Shares out what is missing among the ticked villages, closest first
-    function plan(list, miss, checked) {
+    // Shares out what is missing among the ticked villages. Amounts the player typed
+    // by hand are kept as they are; the rest is shared out starting with the closest.
+    function plan(list, miss, checked, manual) {
         var left = {};
         Object.keys(miss).forEach(function (u) { left[u] = miss[u]; });
         list.forEach(function (o) {
             o.send = {};
             o.total = 0;
+        });
+        // First the amounts typed by hand...
+        list.forEach(function (o) {
             if (!checked[o.v.id]) return;
             Object.keys(left).forEach(function (u) {
+                var m = manual[o.v.id] && manual[o.v.id][u];
+                if (m === undefined) return;
+                var n = Math.min(m, o.v.troops[u] || 0);
+                o.send[u] = n;
+                o.total += n;
+                left[u] = Math.max(0, left[u] - n);
+            });
+        });
+        // ...then the rest, automatically
+        list.forEach(function (o) {
+            if (!checked[o.v.id]) return;
+            Object.keys(left).forEach(function (u) {
+                if (manual[o.v.id] && manual[o.v.id][u] !== undefined) return;
                 var n = Math.min(left[u], o.v.troops[u] || 0);
                 o.send[u] = n;
                 o.total += n;
@@ -590,6 +609,7 @@
         var units = Object.keys(miss);
         var tx = +row.coord.split('|')[0], ty = +row.coord.split('|')[1];
         var checked = {};
+        var manual = {}; // village id -> { unit: amount typed by hand }
 
         var list = villages.map(function (v) {
             var useful = units.some(function (u) { return (v.troops[u] || 0) > 0; });
@@ -620,7 +640,12 @@
                     '<td class="sc-coord" title="' + escapeHtml(o.v.name) + '">' + escapeHtml(o.v.coord) + '</td>' +
                     '<td class="sc-n">' + o.dist.toFixed(1) + '</td>' +
                     units.map(function (u) {
-                        return '<td class="sc-n" id="' + ID + '-p' + i + '-' + u + '"></td>';
+                        var n = o.v.troops[u] || 0;
+                        return '<td class="sc-n">' + (n
+                            ? '<input type="number" class="sc-amt" min="0" max="' + n + '" data-i="' + i + '" data-u="' + u + '"' +
+                                ' id="' + ID + '-p' + i + '-' + u + '" title="' + escapeHtml(T.units[u] || u) + '">'
+                            : '<span class="sc-zero">0</span>') +
+                            '<span class="sc-of"> / ' + n + '</span></td>';
                     }).join('') + '</tr>';
             }).join('') + '</tbody></table></div>' +
             '<div class="sc-row"><button class="btn sc-mass">' + T.fillMass + '</button>' +
@@ -629,12 +654,15 @@
 
         // Shows, per village, "sends / has" and what would still be missing
         function refresh() {
-            var left = plan(list, miss, checked);
+            var left = plan(list, miss, checked, manual);
             list.forEach(function (o, i) {
                 units.forEach(function (u) {
-                    var n = o.v.troops[u] || 0, send = o.send[u] || 0;
-                    el('p' + i + '-' + u).innerHTML = (send ? '<b class="sc-send">' + send + '</b>' : '<span class="sc-zero">0</span>') +
-                        '<span class="sc-of"> / ' + n + '</span>';
+                    var inp = el('p' + i + '-' + u);
+                    if (!inp) return;
+                    var isManual = manual[o.v.id] && manual[o.v.id][u] !== undefined;
+                    if (!isManual) inp.value = o.send[u] || 0; // never touch what the player is typing
+                    inp.classList.toggle('sc-manual', !!isManual);
+                    inp.classList.toggle('sc-on', (o.send[u] || 0) > 0);
                 });
             });
             var rest = units.filter(function (u) { return left[u] > 0; });
@@ -647,7 +675,31 @@
         refresh();
 
         var box = el('picker');
+        // Typing an amount by hand: that village sends exactly that (empty = automatic again)
+        box.oninput = function (e) {
+            if (!e.target.classList.contains('sc-amt')) return;
+            var o = list[+e.target.getAttribute('data-i')], u = e.target.getAttribute('data-u');
+            var id = o.v.id;
+            manual[id] = manual[id] || {};
+            if (e.target.value === '') {
+                delete manual[id][u];
+            } else {
+                manual[id][u] = Math.max(0, Math.min(toNumber(e.target.value), o.v.troops[u] || 0));
+                if (!checked[id]) {
+                    checked[id] = true;
+                    var c = box.querySelector('.sc-check[data-i="' + e.target.getAttribute('data-i') + '"]');
+                    if (c) c.checked = true;
+                }
+            }
+            refresh();
+        };
         box.onchange = function (e) {
+            if (e.target.classList.contains('sc-amt')) {
+                // On leaving the box, show the amount as it will be used (capped to what the village has)
+                var o = list[+e.target.getAttribute('data-i')], u = e.target.getAttribute('data-u');
+                if (manual[o.v.id] && manual[o.v.id][u] !== undefined) e.target.value = manual[o.v.id][u];
+                return;
+            }
             if (e.target.classList.contains('sc-all')) {
                 [].forEach.call(box.querySelectorAll('.sc-check'), function (c) {
                     c.checked = e.target.checked;
@@ -664,7 +716,7 @@
                 return;
             }
             if (!e.target.classList.contains('sc-mass')) return;
-            plan(list, miss, checked);
+            plan(list, miss, checked, manual);
             var chosen = list.filter(function (o) { return o.total > 0; });
             if (!chosen.length) {
                 el('pick-msg').textContent = T.nothingChecked;
@@ -840,7 +892,10 @@
         '#P .sc-pick-close{color:#80581a}',
         '#P .sc-of{color:#9a8458;font-size:10px}',
         '#P .sc-dim td{opacity:.5}',
-        '#P .sc-send{color:#1d6b1d}',
+        '#P .sc-amt{width:56px;padding:1px 3px;border:1px solid #c9ad72;border-radius:3px;background:#fffaf0;' +
+            'font:inherit;text-align:right;color:#9a8458}',
+        '#P .sc-amt.sc-on{color:#1d6b1d;font-weight:bold;border-color:#6aa45c}',
+        '#P .sc-amt.sc-manual{background:#fff1b8;border-color:#80581a}',
         '#P .sc-pick-list label{font-weight:bold;cursor:pointer;white-space:nowrap}',
         '#P .sc-pick-msg{margin-top:6px;font-weight:bold;color:#1d6b1d}',
         '#P .sc-pick-msg:empty{display:none}',
